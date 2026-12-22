@@ -1,5 +1,6 @@
 import qrcode from 'qrcode-generator';
 import type { ClientEvent } from './client';
+import { courtDefs } from './court';
 import * as E from './engine';
 import { cleanCode, newCode } from './net';
 import type { Cmd, Pace, View } from './protocol';
@@ -12,6 +13,7 @@ import './style.css';
 /** Övningsversionen körs där WebRTC är avstängt. Den visar bara spel mot datorn. */
 const DEMO = !!import.meta.env.VITE_DEMO;
 
+document.body.insertAdjacentHTML('afterbegin', courtDefs);
 const app = document.getElementById('app')!;
 let session: Session | null = null;
 let table: Table | null = null;

@@ -1,5 +1,5 @@
 import * as E from './engine';
-import type { Cmd, ToClient, ToHost, View } from './protocol';
+import { teamPublic, type Cmd, type ToClient, type ToHost, type View } from './protocol';
 
 export type ClientEvent =
   | { e: 'view' }
@@ -77,7 +77,6 @@ export function asRound(v: View, team: number): E.Round {
 
 function predict(v: View, team: number, m: E.Move): E.Result {
   const r = E.apply(asRound(v, team), team, m);
-  const pub = v.pub[team];
-  if (r.ok && pub && v.field) Object.assign(pub, { tens: v.field.tens.length, stuck: v.field.stuck, ready: !!v.field.dir });
+  if (r.ok && v.field) v.pub[team] = teamPublic(v.field);
   return r;
 }

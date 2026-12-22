@@ -1,5 +1,5 @@
 import * as E from './engine';
-import { MAX_PLAYERS, type Cmd, type Pace, type Phase, type PlayerInfo, type ToClient, type ToHost, type View } from './protocol';
+import { MAX_PLAYERS, teamPublic, type Cmd, type Pace, type Phase, type PlayerInfo, type ToClient, type ToHost, type View } from './protocol';
 
 interface Player extends PlayerInfo {
   secret: string;
@@ -249,7 +249,7 @@ export class Host {
       goIn: s.phase === 'count' ? Math.max(0, this.goAt - Date.now()) : 0,
       stage: r?.stage ?? 0,
       piles: r?.piles ?? [],
-      pub: (r?.fields ?? []).map((f) => f && { tens: f.tens.length, stuck: f.stuck, ready: !!f.dir }),
+      pub: (r?.fields ?? []).map((f) => f && teamPublic(f)),
       field: (p.team !== null && r?.fields[p.team]) || null,
     };
   }

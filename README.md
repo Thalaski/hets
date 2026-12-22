@@ -20,6 +20,7 @@ hitta varandra (via [Trystero](https://github.com/dmotz/trystero)).
 | `src/client.ts` | Spelaren: visar egna drag direkt och rättar sig efter värden. |
 | `src/net.ts` | WebRTC. Här läggs TURN-servrar till vid behov. |
 | `src/table.ts` | Spelbordet: layout, animation, tryck och dragning. |
+| `src/court.ts` | Figurerna på knekt, dam och kung. |
 | `src/main.ts` | Startsida, lobby, poäng och meny. |
 
 ## Bra att veta

@@ -83,7 +83,7 @@ export function deal(rnd: () => number): Field {
   const down: Card[][] = [];
   const up: Card[][] = [];
   for (let i = 0; i < 5; i++) {
-    down.push(d.splice(0, 4 - i));
+    down.push(d.splice(0, i)); // 1, 2, 3, 4, 5 kort från vänster
     up.push(d.splice(0, 1));
   }
   const tens = d.splice(0, 10);

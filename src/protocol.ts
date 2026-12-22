@@ -1,4 +1,4 @@
-import type { Field, Move, Outcome, Pile, Result, Score } from './engine';
+import type { Card, Field, Move, Outcome, Pile, Result, Score } from './engine';
 
 export const MAX_PLAYERS = 8;
 export type Phase = 'lobby' | 'setup' | 'count' | 'play' | 'end' | 'match';
@@ -11,14 +11,31 @@ export interface PlayerInfo {
   on: boolean;
 }
 
-/** Det alla får veta om ett lag under en runda. */
+/** Det alla ser av ett lag under en runda, som när man sitter runt samma bord. */
 export interface TeamPublic {
   tens: number;
   stuck: boolean;
   ready: boolean;
+  /** Tiokorten ligger öppet. Nästa kort att spela ligger sist. */
+  tenCards: Card[];
+  up: Card[][];
+  /** Antal dolda kort i varje hög. */
+  down: number[];
+  /** Översta uppvända kortet ur bläddringshögen. */
+  waste: Card | null;
 }
 
-/** Det en spelare får se. Andra lags kort skickas aldrig ut. */
+export const teamPublic = (f: Field): TeamPublic => ({
+  tens: f.tens.length,
+  stuck: f.stuck,
+  ready: !!f.dir,
+  tenCards: f.tens,
+  up: f.up,
+  down: f.down.map((d) => d.length),
+  waste: f.waste.at(-1) ?? null,
+});
+
+/** Det en spelare får se. Andra lags dolda kort skickas aldrig ut. */
 export interface View {
   you: string;
   host: string;

@@ -19,7 +19,7 @@ const round = (...fields: E.Field[]): E.Round => ({ stage: 0, piles: [], fields 
 describe('given', () => {
   it('lägger 15 kort i fem högar, 10 tiokort och 27 att bläddra', () => {
     const f = E.deal(rng(1));
-    expect(f.down.map((x) => x.length)).toEqual([4, 3, 2, 1, 0]);
+    expect(f.down.map((x) => x.length)).toEqual([0, 1, 2, 3, 4]);
     expect(f.up.map((x) => x.length)).toEqual([1, 1, 1, 1, 1]);
     expect(f.tens.length).toBe(10);
     expect(f.stock.length).toBe(27);

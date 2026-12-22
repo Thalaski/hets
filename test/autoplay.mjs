@@ -16,7 +16,7 @@ export const autoplay = (page, ms = 12) =>
       const stock = $('.slot.stock');
       if (!stock || $('.screen.shout, .screen.over')) return;
       const rowY = stock.getBoundingClientRect().y - 5;
-      const cards = [...document.querySelectorAll('.card:not(.inpile):not(.back)')].sort((a, b) => a.style.zIndex - b.style.zIndex);
+      const cards = [...document.querySelectorAll('.card[data-key]:not(.inpile):not(.back)')].sort((a, b) => a.style.zIndex - b.style.zIndex);
       const low = cards.filter((c) => c.getBoundingClientRect().y > rowY);
       const wasteX = x($('.slot.waste'));
       const tops = new Map(cards.filter((c) => !low.includes(c)).map((c) => [x(c), c]));
@@ -25,7 +25,7 @@ export const autoplay = (page, ms = 12) =>
       const hinted = $('.card.hint');
       const tries = [ten, wasteTop, ...tops.values()].filter(Boolean);
       const go = (c) => {
-        const before = [...document.querySelectorAll('.card')].map((e) => e.dataset.key + e.dataset.tf).join();
+        const before = [...document.querySelectorAll('.card[data-key]')].map((e) => e.dataset.key + e.dataset.tf).join();
         hit(c);
         const legal = $('.slot.col.legal');
         if ($('.card.sel') && legal) {
@@ -35,7 +35,7 @@ export const autoplay = (page, ms = 12) =>
         }
         const s = $('.card.sel');
         if (s) hit(s);
-        return before !== [...document.querySelectorAll('.card')].map((e) => e.dataset.key + e.dataset.tf).join();
+        return before !== [...document.querySelectorAll('.card[data-key]')].map((e) => e.dataset.key + e.dataset.tf).join();
       };
       if (hinted && go(hinted)) return void (dry = 0);
       const c = tries[turn++ % (tries.length + 1)];

@@ -56,7 +56,7 @@ try {
   console.log('✓ rundan startade och kort vändes');
 
   // B laddar om mitt i rundan och ska få tillbaka sina kort.
-  const cards = (p) => p.$$eval('.card:not(.inpile)', (e) => e.map((x) => x.dataset.key).sort());
+  const cards = (p) => p.$$eval('.card[data-key]:not(.inpile)', (e) => e.map((x) => x.dataset.key).sort());
   const before = await cards(b);
   await b.reload();
   await b.waitForSelector('.slot.stock', { timeout: 40000 });

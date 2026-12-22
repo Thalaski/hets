@@ -72,11 +72,18 @@ it('visar egna drag direkt och låter värden avgöra en krock', () => {
   expect(g.events.A.at(-1)).toEqual({ e: 'reject', r: { ok: false, why: 'late', by: 1 } });
 });
 
-it('skickar aldrig ut andra lags kort', () => {
+it('visar andra lags öppna kort men aldrig de dolda', () => {
   const g = playing(['A', 'B']);
   const v = g.clients.B.view as View;
   expect(v.field).toEqual((g.host as any).s.round.fields[1]);
-  expect(Object.keys(v.pub[0]!).sort()).toEqual(['ready', 'stuck', 'tens']);
+  const f = (g.host as any).s.round.fields[0] as E.Field;
+  const pub = v.pub[0]!;
+  expect(pub.up).toEqual(f.up);
+  expect(pub.tenCards).toEqual(f.tens);
+  expect(pub.down).toEqual([0, 1, 2, 3, 4]);
+  expect(Object.keys(pub).sort()).toEqual(['down', 'ready', 'stuck', 'tenCards', 'tens', 'up', 'waste']);
+  const shown = [...pub.up.flat(), ...pub.tenCards];
+  expect([...f.down.flat(), ...f.stock].some((c) => shown.includes(c))).toBe(false);
 });
 
 it('två spelare i samma lag delar kort', () => {

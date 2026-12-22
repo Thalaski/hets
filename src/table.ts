@@ -1,7 +1,8 @@
 import * as E from './engine';
 import { asRound } from './client';
 import type { Session } from './session';
-import { cardClass, cardName, esc, faceHtml, TEAM_COLORS } from './ui';
+import type { TeamPublic } from './protocol';
+import { cardClass, cardName, esc, faceHtml, miniCard, stillCard, TEAM_COLORS } from './ui';
 
 interface Spot {
   x: number;
@@ -38,6 +39,10 @@ export class Table {
   private cols: Rect[] = [];
   private shared: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private own: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** Plats för motspelarnas fält på breda skärmar. h = 0 när de inte ryms. */
+  private rivals: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** Är översikten över motspelarna öppen? */
+  private overview = false;
   private round = -1;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private lastStage = 0;
@@ -52,14 +57,38 @@ export class Table {
       <div class="chips"></div>
       <div class="felt"></div>
       <div class="bar"><button data-a="flip">Avbryt varvet</button><span class="stage"></span><button data-a="stuck">Jag är fast</button></div>
-      <div class="toast" role="status"></div>`;
+      <div class="toast" role="status"></div>
+      <div class="overview" role="button" aria-label="Stäng översikten" hidden></div>`;
     this.felt = this.el.querySelector('.felt')!;
     this.el.addEventListener('click', (e) => {
       const a = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a;
-      if (a === 'menu') this.onMenu();
+      // Pekare på skyltarna tas om hand nedan. Här kommer bara tangentbordet.
+      if (e.detail === 0 && a) this.top(a);
+
       if (a === 'flip') this.act({ k: 'flip' });
       if (a === 'stuck') this.act({ k: 'stuck' });
       if (a === 'left' || a === 'right') this.act({ k: 'dir', dir: a });
+    });
+    // Skyltarna ritas om hela tiden, även mellan att fingret sätts ned och lyfts,
+    // så ett vanligt klick kan gå förlorat. Leta i stället upp knappen vid släppet.
+    const chips = this.el.querySelector<HTMLElement>('.chips')!;
+    let press: PointerEvent | null = null;
+    chips.addEventListener('pointerdown', (e) => (press = e));
+    chips.addEventListener('pointercancel', () => (press = null));
+    chips.addEventListener('pointerup', (e) => {
+      if (press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < 12) {
+        const a = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-a]')?.dataset.a;
+        if (a) this.top(a);
+      }
+      press = null;
+    });
+    // Stäng bara på tryck som börjar i översikten, inte på det som öppnade den.
+    const over = this.el.querySelector<HTMLElement>('.overview')!;
+    let armed = false;
+    over.addEventListener('pointerdown', () => (armed = true));
+    over.addEventListener('click', () => {
+      if (armed) this.top('look');
+      armed = false;
     });
     this.felt.addEventListener('pointerdown', this.down);
     this.felt.addEventListener('pointermove', this.moveTo);
@@ -68,6 +97,13 @@ export class Table {
     addEventListener('keydown', this.key);
     this.ro = new ResizeObserver(() => this.render(true));
     this.ro.observe(this.felt);
+  }
+
+  private top(a: string) {
+    if (a === 'menu') this.onMenu();
+    if (a !== 'look') return;
+    this.overview = !this.overview;
+    this.render();
   }
 
   destroy() {
@@ -133,8 +169,10 @@ export class Table {
       this.toast(`Alla har fastnat. Nu gäller ${E.STAGE_NAMES[v.stage].toLowerCase()}.`, 'big');
     this.lastStage = v.stage;
 
-    this.chips();
-    this.measure(W, H, v.pub.filter(Boolean).length, !!f);
+    const foes = v.pub.flatMap((p, t) => (p && t !== me ? [t] : []));
+    this.measure(W, H, foes.length + 1, !!f);
+    this.chips(foes);
+    this.boards(foes, W, H);
     const { cw, own } = this;
     const ch = cw * RATIO;
     const spots = new Map<string, Spot>();
@@ -206,7 +244,8 @@ export class Table {
     this.felt.style.setProperty('--cw', `${cw}px`);
     this.felt.style.setProperty('--ch', `${ch}px`);
     this.placeCards(spots, instant);
-    this.el.querySelector('.stage')!.textContent = f ? E.STAGE_NAMES[v.stage] : '';
+    const mine = me === null ? 0 : (E.totals(v.history).get(me)?.points ?? 0);
+    this.el.querySelector('.stage')!.textContent = f ? `${mine} p · ${E.STAGE_NAMES[v.stage]}` : '';
     const playing = v.phase === 'play' && !!f;
     this.el.querySelector<HTMLButtonElement>('[data-a=flip]')!.disabled = !playing || !f!.stock.length;
     const stuck = this.el.querySelector<HTMLButtonElement>('[data-a=stuck]')!;
@@ -242,6 +281,7 @@ export class Table {
           // Nya kort kommer från sin ägares hög: den egna bläddringshögen eller lagets skylt.
           const from = t === me ? { ...this.stockAt, s: 1 } : this.chipSpot(t);
           if (v.phase !== 'setup' || t !== me) {
+            el.style.transition = 'none';
             el.style.transform = `translate(${from.x}px,${from.y}px) scale(${from.s})`;
             fresh.push([el, spot]);
           }
@@ -274,26 +314,67 @@ export class Table {
     }
   }
 
-  private chips() {
+  private note(t: number): string {
     const v = this.s.client.view!;
-    const me = this.s.client.team;
-    const tot = E.totals(v.history);
-    const inRound = v.pub.flatMap((p, t) => (p ? [t] : []));
-    const html = inRound
+    const p = v.pub[t]!;
+    if (!v.players.some((x) => x.team === t && x.on)) return 'borta';
+    if (p.stuck) return 'fast';
+    if (v.phase === 'setup') return p.ready ? 'redo' : 'väljer';
+    return `${E.totals(v.history).get(t)?.points ?? 0} p`;
+  }
+
+  /** Motspelarnas skyltar: tiokort kvar och de kort de kan spela just nu. */
+  private chips(foes: number[]) {
+    const v = this.s.client.view!;
+    const minis = !this.rivals.h && (foes.length <= 3 || this.el.clientWidth / foes.length > 120);
+    const html = foes
       .map((t) => {
         const p = v.pub[t]!;
-        const on = v.players.some((x) => x.team === t && x.on);
-        const note = !on ? 'borta' : p.stuck ? 'fast' : v.phase === 'setup' ? (p.ready ? 'redo' : 'väljer') : `${tot.get(t)?.points ?? 0} p`;
-        return `<div class="chip ${t === me ? 'me' : ''} ${p.tens <= 3 ? 'hot' : ''}" data-t="${t}" style="--t:${TEAM_COLORS[t]}">
-          <b title="Tiokort kvar">${p.tens}</b><span><em>${esc(v.names[t] ?? '')}</em><small>${note}</small></span></div>`;
+        const row = minis
+          ? `<span class="minis">${p.up.map((u) => miniCard(u.at(-1))).join('')}${miniCard(p.tenCards.at(-1), 'ten')}${miniCard(p.waste)}</span>` : '';
+        return `<button class="chip ${p.tens <= 3 ? 'hot' : ''}" data-a="look" data-t="${t}" style="--t:${TEAM_COLORS[t]}" aria-label="Visa ${esc(v.names[t])}s kort">
+          <b>${p.tens}</b><span class="nm"><em>${esc(v.names[t] ?? '')}</em><small>${this.note(t)}</small></span>${row}</button>`;
       })
       .join('');
-    const box = this.el.querySelector<HTMLElement>('.chips')!;
-    const full = `<div class="row ${inRound.length > 4 ? 'many' : ''}">${html}</div><button data-a="menu" aria-label="Meny"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`;
-    if (box.dataset.h !== full) {
-      box.dataset.h = full;
-      box.innerHTML = full;
+    this.fill('.chips', `<div class="row ${foes.length > 4 ? 'many' : ''}">${html}</div><button class="menu" data-a="menu" aria-label="Meny"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`);
+  }
+
+  private fill(sel: string, html: string) {
+    const box = this.el.querySelector<HTMLElement>(sel)!;
+    if (box.dataset.h === html) return;
+    box.dataset.h = html;
+    box.innerHTML = html;
+  }
+
+  /** Motspelarnas hela fält: alltid synliga på breda skärmar, annars i översikten. */
+  private boards(foes: number[], W: number, H: number) {
+    const v = this.s.client.view!;
+    const grid = (w: number, h: number, k: number) => {
+      const rows = Math.ceil(foes.length / k);
+      const bw = w / k - 14;
+      const bh = h / rows - 38;
+      const cw = Math.min(bw / 5.4, bh / (RATIO * 3.6), 74);
+      return { cw, bh, html: foes.map((t) => `<div class="board"><p style="--t:${TEAM_COLORS[t]}"><b>${v.pub[t]!.tens}</b>${esc(v.names[t])}<small>${this.note(t)}</small></p>${board(v.pub[t]!, t, cw, Math.min(bh, cw * RATIO * 4.4))}</div>`).join('') };
+    };
+    let box = this.felt.querySelector<HTMLElement>('.rivals');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'rivals';
+      this.felt.prepend(box);
     }
+    const r = this.rivals;
+    const side = r.h && foes.length ? grid(r.w, r.h, foes.length).html : '';
+    box.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+    if (box.dataset.h !== side) {
+      box.dataset.h = side;
+      box.innerHTML = side;
+    }
+    const over = this.el.querySelector<HTMLElement>('.overview')!;
+    if (!foes.length || v.phase === 'end' || v.phase === 'match') this.overview = false;
+    over.hidden = !this.overview;
+    if (!this.overview) return;
+    const all = [1, 2, 3, 4].map((k) => grid(W - 20, H - 16, k)).reduce((a, b) => (b.cw > a.cw ? b : a));
+    this.fill('.overview', all.html);
   }
 
   private chipSpot(t: number) {
@@ -305,6 +386,7 @@ export class Table {
   private measure(W: number, H: number, teams: number, hasField: boolean) {
     const P = 10;
     const wide = W > H * 1.15 && W > 560;
+    this.rivals = { x: 0, y: 0, w: 0, h: 0 };
     const fit = (w: number, h: number, share: number) => Math.min((w - 4 * GAP) / 5, (h * share) / (RATIO * 3.75), 104);
     if (!hasField) {
       this.cw = 70;
@@ -316,7 +398,12 @@ export class Table {
       this.cw = fit(w, H - 2 * P, 1);
       const ow = Math.min(w, this.cw * 5 + GAP * 4 + this.cw * 0.6);
       this.own = { x: W - P - ow, y: P, w: ow, h: Math.min(H - 2 * P, this.cw * RATIO * 5.2) };
-      this.shared = { x: P, y: P, w: W - ow - P * 4, h: H - 2 * P };
+      const left = W - ow - P * 4;
+      const room = H - 2 * P;
+      const show = teams <= 5 && room > 480 && left / (teams - 1) > 120;
+      const bh = show ? room * 0.4 : 0;
+      this.shared = { x: P, y: P, w: left, h: room - bh - (show ? 14 : 0) };
+      this.rivals = { x: P, y: H - P - bh, w: left, h: bh };
     } else {
       const w = Math.min(W - 2 * P, 620);
       this.cw = fit(w, H - 2 * P, teams > 4 ? 0.62 : 0.68);
@@ -347,7 +434,7 @@ export class Table {
   // ---- Styrning ----
 
   private srcOf(target: EventTarget | null): E.Src | null {
-    const el = (target as HTMLElement).closest<HTMLElement>('.card');
+    const el = (target as HTMLElement).closest<HTMLElement>('.card[data-key]');
     const f = this.s.client.view?.field;
     if (!el || !f) return null;
     const [t, card] = el.dataset.key!.split(':').map(Number);
@@ -481,4 +568,27 @@ export class Table {
     e.preventDefault();
     if (!e.repeat) this.act({ k: 'draw' });
   };
+}
+
+/** Ett motspelarfält i smått: fem högar, tiokorten och det översta bläddrade kortet. */
+function board(p: TeamPublic, team: number, cw: number, h: number): string {
+  const ch = cw * RATIO;
+  const step = cw * 1.09;
+  const at = (x: number, y: number) => `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px`;
+  const rowY = h - ch;
+  const colH = rowY - 6;
+  const cols = p.up
+    .map((up, c) => {
+      const n = p.down[c];
+      const d = ch * 0.09;
+      const s = up.length > 1 ? Math.min(ch * 0.32, (colH - ch - n * d) / (up.length - 1)) : 0;
+      const backs = Array.from({ length: n }, (_, i) => `<span class="card back still" style="${at(c * step, i * d)}"></span>`).join('');
+      return backs + up.map((x, i) => stillCard(x, at(c * step, n * d + i * s))).join('');
+    })
+    .join('');
+  const w = step * 4 + cw;
+  const fan = p.tenCards.length > 1 ? Math.min(cw * 0.5, (w - cw * 2.2) / (p.tenCards.length - 1)) : 0;
+  const tens = p.tenCards.map((x, i) => stillCard(x, at(i * fan, rowY))).join('');
+  const waste = p.waste === null ? '' : stillCard(p.waste, at(w - cw, rowY));
+  return `<div class="mat" style="--t:${TEAM_COLORS[team]};--cw:${cw.toFixed(1)}px;--ch:${ch.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px">${cols}${tens}${waste}</div>`;
 }
