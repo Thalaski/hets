@@ -1,0 +1,53 @@
+/** Spelar i sidan med vanliga tryck: lägg det som passar, annars vänd, annars säg till att du är fast. */
+export const autoplay = (page, ms = 12) =>
+  page.evaluate((ms) => {
+    HTMLElement.prototype.setPointerCapture = () => {};
+    const $ = (q) => document.querySelector(q);
+    const hit = (el, dx = 8, dy = 8) => {
+      const r = el.getBoundingClientRect();
+      const o = { bubbles: true, pointerId: 1, clientX: r.x + dx, clientY: r.y + dy };
+      el.dispatchEvent(new PointerEvent('pointerdown', o));
+      $('.felt').dispatchEvent(new PointerEvent('pointerup', o));
+    };
+    const x = (e) => Math.round(e.getBoundingClientRect().x);
+    let dry = 0;
+    let turn = 0;
+    window.auto = setInterval(() => {
+      const stock = $('.slot.stock');
+      if (!stock || $('.screen.shout, .screen.over')) return;
+      const rowY = stock.getBoundingClientRect().y - 5;
+      const cards = [...document.querySelectorAll('.card:not(.inpile):not(.back)')].sort((a, b) => a.style.zIndex - b.style.zIndex);
+      const low = cards.filter((c) => c.getBoundingClientRect().y > rowY);
+      const wasteX = x($('.slot.waste'));
+      const tops = new Map(cards.filter((c) => !low.includes(c)).map((c) => [x(c), c]));
+      const wasteTop = low.filter((c) => x(c) > wasteX - 3).at(-1);
+      const ten = low.filter((c) => x(c) < wasteX - 3).at(-1);
+      const hinted = $('.card.hint');
+      const tries = [ten, wasteTop, ...tops.values()].filter(Boolean);
+      const go = (c) => {
+        const before = [...document.querySelectorAll('.card')].map((e) => e.dataset.key + e.dataset.tf).join();
+        hit(c);
+        const legal = $('.slot.col.legal');
+        if ($('.card.sel') && legal) {
+          const r = legal.getBoundingClientRect();
+          const top = [...tops.values()].find((t) => Math.abs(x(t) - r.x) < 3);
+          hit(top ?? legal);
+        }
+        const s = $('.card.sel');
+        if (s) hit(s);
+        return before !== [...document.querySelectorAll('.card')].map((e) => e.dataset.key + e.dataset.tf).join();
+      };
+      if (hinted && go(hinted)) return void (dry = 0);
+      const c = tries[turn++ % (tries.length + 1)];
+      if (c) {
+        const inRow = low.includes(c);
+        if (inRow ? go(c) : (hit(c), $('.card.sel') ? (hit($('.card.sel')), false) : true)) dry = 0;
+        return;
+      }
+      hit(stock);
+      if (++dry > 11) {
+        dry = 9;
+        $('[data-a=stuck]:not(:disabled)')?.click();
+      }
+    }, ms);
+  }, ms);
