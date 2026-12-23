@@ -25,6 +25,11 @@ hitta varandra (via [Trystero](https://github.com/dmotz/trystero)).
 | `src/lesson.ts` | Nybörjarrundan: bestämt upplägg och ett drag i taget. |
 | `src/main.ts` | Startsida, lobby, poäng och meny. |
 
+## Protokollet
+
+`public/protokoll/` är en fristående sida för att föra protokoll när man spelar med riktiga kort. Den publiceras på
+`/protokoll/`, delar ingen kod med spelet och sparar matcherna i webbläsaren. `npm run test:protokoll` provkör den.
+
 ## Bra att veta
 
 - Värdens flik måste vara öppen. Laddas den om återupptas spelet i samma flik.
