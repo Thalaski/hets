@@ -1,7 +1,7 @@
 # Hets
 
-Kortspelet Hets för 2–8 spelare i webbläsaren, efter
-[Norrländska Hetsförbundets regler](https://norrlandskahetsforbundet.wordpress.com/hur-man-spelar/). Inofficiellt.
+Kortspelet Hets för 2–8 spelare i webbläsaren. Bygger på
+[Norrländska hetsförbundets regler](https://norrlandskahetsforbundet.wordpress.com/hur-man-spelar/).
 
 Appen är en enda statisk `index.html`. Det finns ingen spelserver: den som skapar spelet är värd, och de andra
 kopplar upp sig direkt mot värdens webbläsare över WebRTC. Publika Nostr-reläer används bara för att webbläsarna ska
