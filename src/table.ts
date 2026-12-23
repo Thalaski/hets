@@ -26,6 +26,7 @@ interface Drag {
 
 const RATIO = 1.42;
 const GAP = 7;
+const HINT_WAIT = 5000;
 
 /** Spelbordet. Varje kort är ett element som glider till sin plats när läget ändras. */
 export class Table {
@@ -35,6 +36,12 @@ export class Table {
   private drag: Drag | null = null;
   private sel: E.Src | null = null;
   private hint: E.Card | null = null;
+  /** När nästa tryck på Jag är fast ger en ledtråd. 0 = ingen väntan pågår. */
+  private hintAt = 0;
+  private hintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Anropas när bordet ritats om, så att guiden kan flytta med. */
+  onLayout: (() => void) | null = null;
+  private spots = new Map<string, Spot>();
   private cw = 60;
   private cols: Rect[] = [];
   private shared: Rect = { x: 0, y: 0, w: 0, h: 0 };
@@ -51,6 +58,7 @@ export class Table {
   constructor(
     private s: Session,
     private onMenu: () => void,
+    private onHelp: () => void,
   ) {
     this.el.className = 'table';
     this.el.innerHTML = `
@@ -101,6 +109,7 @@ export class Table {
 
   private top(a: string) {
     if (a === 'menu') this.onMenu();
+    if (a === 'help') this.onHelp();
     if (a !== 'look') return;
     this.overview = !this.overview;
     this.render();
@@ -110,6 +119,7 @@ export class Table {
     removeEventListener('keydown', this.key);
     this.ro.disconnect();
     clearTimeout(this.toastTimer);
+    clearTimeout(this.hintTimer);
     this.el.remove();
   }
 
@@ -125,25 +135,82 @@ export class Table {
     if (r.why === 'late') {
       this.toast(`${this.s.client.view?.names[r.by] ?? 'Någon'} hann före!`, 'late');
       navigator.vibrate?.(60);
-    } else if (r.why === 'canplay') {
-      this.hint = r.card;
-      this.toast(`Du är inte fast. Du kan lägga ${cardName(r.card)}.`);
+    } else if (r.why === 'canplay') this.notStuck(r.card);
+  }
+
+  /** Första trycket svarar bara att det finns något. Fem sekunder senare går det att få veta vad. */
+  private notStuck(card: E.Card) {
+    if (this.hintAt && Date.now() >= this.hintAt) {
+      this.resetHint();
+      this.hint = card;
+      const f = this.s.client.view?.field;
+      const hidden = f && ![f.tens.at(-1), f.waste.at(-1), ...f.up.flat()].includes(card);
+      this.toast(`${hidden ? 'Bläddra vidare. ' : ''}Du kan lägga ${cardName(card)}.`);
       this.render();
       setTimeout(() => {
         this.hint = null;
         this.render();
       }, 2500);
+      return;
     }
+    this.toast('Du är inte fast.');
+    if (this.hintAt) return;
+    this.hintAt = Date.now() + HINT_WAIT;
+    this.hintTimer = setTimeout(() => this.render(), HINT_WAIT + 20);
+  }
+
+  private resetHint() {
+    this.hintAt = 0;
+    clearTimeout(this.hintTimer);
   }
 
   private act(m: E.Move): boolean {
     const r = this.s.client.move(m);
+    if (r.ok && m.k === 'play') this.resetHint();
     if (!r.ok) this.rejected(r);
     else if (this.hint !== null) {
       this.hint = null;
       this.render();
     }
     return r.ok;
+  }
+
+  /** Var på bordet något finns, för guiden. */
+  region(name: string): Rect | null {
+    const base = this.el.getBoundingClientRect();
+    const dom = (sel: string) => {
+      const r = this.el.querySelector(sel)?.getBoundingClientRect();
+      return r ? { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height } : null;
+    };
+    const { x: fx, y: fy } = dom('.felt')!;
+    const { cw, own } = this;
+    const ch = cw * RATIO;
+    const f = this.s.client.view?.field;
+    const cards = (list: E.Card[]) => {
+      const at = list.flatMap((c) => this.spots.get(`${this.s.client.team}:${c}`) ?? []);
+      if (!at.length) return null;
+      const x = Math.min(...at.map((p) => p.x));
+      const y = Math.min(...at.map((p) => p.y));
+      return { x: fx + x, y: fy + y, w: Math.max(...at.map((p) => p.x)) + cw - x, h: Math.max(...at.map((p) => p.y)) + ch - y };
+    };
+    const [kind, n] = name.split(':');
+    switch (kind) {
+      case 'chips': return dom('.chips .row');
+      case 'menu': return dom('.tools');
+      case 'stage': return dom('.stage');
+      case 'flip': case 'stuck': return dom(`[data-a=${kind}]`);
+      case 'stock': return dom('.slot.stock');
+      case 'waste': return dom('.slot.waste');
+      case 'shared': return { ...this.shared, x: fx + this.shared.x, y: fy + this.shared.y };
+      case 'tens': return f ? cards(f.tens) : null;
+      case 'ten': return f ? cards(f.tens.slice(-1)) : null;
+      case 'cols': return f ? { x: fx + own.x, y: fy + own.y, w: cw * 5 + GAP * 4, h: Math.min(own.h - ch - 14, ch * 2.3) } : null;
+      case 'col': {
+        const c = Number(n);
+        return f ? cards([...f.down[c], ...f.up[c]]) ?? { x: fx + own.x + c * (cw + GAP), y: fy + own.y, w: cw, h: ch } : null;
+      }
+      default: return null;
+    }
   }
 
   // ---- Uppritning ----
@@ -161,6 +228,7 @@ export class Table {
       this.lastStage = 0;
       this.sel = null;
       this.drag = null;
+      this.resetHint();
       for (const el of this.cards.values()) el.remove();
       this.cards.clear();
       this.felt.replaceChildren();
@@ -243,6 +311,7 @@ export class Table {
     this.el.style.setProperty('--toast', `${f ? H - (own.y + own.h - ch) + 58 : H / 2}px`);
     this.felt.style.setProperty('--cw', `${cw}px`);
     this.felt.style.setProperty('--ch', `${ch}px`);
+    this.spots = spots;
     this.placeCards(spots, instant);
     const mine = me === null ? 0 : (E.totals(v.history).get(me)?.points ?? 0);
     this.el.querySelector('.stage')!.textContent = f ? `${mine} p · ${E.STAGE_NAMES[v.stage]}` : '';
@@ -250,9 +319,10 @@ export class Table {
     this.el.querySelector<HTMLButtonElement>('[data-a=flip]')!.disabled = !playing || !f!.stock.length;
     const stuck = this.el.querySelector<HTMLButtonElement>('[data-a=stuck]')!;
     stuck.disabled = !playing || f!.stuck;
-    stuck.textContent = f?.stuck ? 'Väntar på de andra' : 'Jag är fast';
+    stuck.textContent = f?.stuck ? 'Väntar på de andra' : playing && this.hintAt && Date.now() >= this.hintAt ? 'Visa ledtråd' : 'Jag är fast';
     const others = v.pub.filter((p, t) => p && t !== me);
     stuck.classList.toggle('urge', playing && !f!.stuck && others.every((p) => p!.stuck));
+    this.onLayout?.();
   }
 
   private stockAt = { x: 0, y: 0 };
@@ -336,7 +406,7 @@ export class Table {
           <b>${p.tens}</b><span class="nm"><em>${esc(v.names[t] ?? '')}</em><small>${this.note(t)}</small></span>${row}</button>`;
       })
       .join('');
-    this.fill('.chips', `<div class="row ${foes.length > 4 ? 'many' : ''}">${html}</div><button class="menu" data-a="menu" aria-label="Meny"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`);
+    this.fill('.chips', `<div class="row ${foes.length > 4 ? 'many' : ''}">${html}</div><div class="tools"><button data-a="help" aria-label="Förklara bordet">?</button><button data-a="menu" aria-label="Meny"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>`);
   }
 
   private fill(sel: string, html: string) {

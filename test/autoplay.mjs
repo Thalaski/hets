@@ -47,6 +47,19 @@ export const autoplay = (page, ms = 12) =>
       hit(stock);
       if (++dry > 11) {
         dry = 9;
+        // Flytta en hel rad till en annan hög, annars säg till att du är fast.
+        const bases = new Map();
+        for (const c of cards) if (!low.includes(c) && !bases.has(x(c))) bases.set(x(c), c);
+        for (const b of bases.values()) {
+          hit(b);
+          const onto = $('.card.sel') && [...document.querySelectorAll('.slot.col.legal')].map((l) => tops.get(x(l))).find(Boolean);
+          if (onto) {
+            hit(onto);
+            dry = 0;
+            return;
+          }
+          if ($('.card.sel')) hit($('.card.sel'));
+        }
         $('[data-a=stuck]:not(:disabled)')?.click();
       }
     }, ms);

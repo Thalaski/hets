@@ -45,6 +45,7 @@ input { width: 100%; border: 2px solid #b9aea2; background: #fff; color: var(--b
 .fan { position: absolute; left: 50%; bottom: -34px; width: 0; height: 142px; --cw: 100px; --ch: 142px; }
 .fan .card { left: -50px; transform-origin: 50% 160%; transform: rotate(calc(var(--i) * 13deg)); }
 .home .panel { padding: 18px max(20px, env(safe-area-inset-left)) calc(18px + env(safe-area-inset-bottom)); width: 100%; max-width: 560px; margin: 0 auto; gap: 10px; position: relative; }
+.two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .join { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 #code { text-transform: uppercase; letter-spacing: .12em; }
 #code::placeholder { text-transform: none; letter-spacing: 0; }
@@ -127,8 +128,10 @@ input { width: 100%; border: 2px solid #b9aea2; background: #fff; color: var(--b
   .row.many .chip { flex: 1 0 22%; min-width: 0; padding: 2px; gap: 4px; }
   .row.many .chip > b { width: 24px; height: 32px; font-size: 18px; }
 }
-.chips .menu { flex: none; width: 46px; padding: 0; background: none; border: 0; color: var(--vit); display: grid; place-items: center; }
-.menu svg { width: 26px; stroke: currentColor; stroke-width: 2.500; stroke-linecap: round; }
+.tools { flex: none; display: flex; }
+.tools button { width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--vit); display: grid; place-items: center; font: 800 28px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+@media (max-width: 600px) { .tools { flex-direction: column-reverse; } }
+.tools svg { width: 26px; stroke: currentColor; stroke-width: 2.500; stroke-linecap: round; }
 .felt { position: relative; overflow: hidden; touch-action: none; }
 .slot { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: calc(var(--cw) * .09); font-size: var(--cw); }
 .slot.pile, .slot.col, .slot.waste, .slot.stock { background: #0000002e; box-shadow: inset 0 0 0 1px #ffffff26; }
@@ -146,6 +149,19 @@ input { width: 100%; border: 2px solid #b9aea2; background: #fff; color: var(--b
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.late, .toast.big { background: var(--hjortron); color: var(--blad); font-weight: 800; }
 .toast.big { font-size: 25px; }
+
+/* Guiden */
+.coach { position: absolute; inset: 0; z-index: 960; pointer-events: none; }
+.coach > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.coach path { fill: #1d0704b5; fill-rule: evenodd; stroke: var(--hjortron); stroke-width: 3; }
+.say { position: absolute; left: 0; top: 0; pointer-events: auto; display: grid; gap: 6px; background: var(--vit); color: var(--blad); border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px #0009; transition: transform .25s cubic-bezier(.2, .8, .3, 1); }
+.say h3 { font: 800 23px/1.1 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+.say p { line-height: 1.3; }
+.say div { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.say span { margin-right: auto; color: #6a5f57; font-size: 16px; }
+.say button { min-height: 44px; font-size: 18px; padding: 2px 14px; }
+.say.nudge { animation: nudge .3s; }
+@keyframes nudge { 25% { margin-left: -7px; } 75% { margin-left: 7px; } }
 
 /* Skärmar ovanpå */
 .screen { position: absolute; inset: 0; z-index: 1000; overflow-y: auto; display: grid; justify-items: center; align-items: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
@@ -210,5 +226,6 @@ dialog a { color: #1d63a8; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card { transition-duration: .01s; }
-  .count b, .shout b, .card.hint { animation: none; }
+  .count b, .shout b, .card.hint, .say.nudge { animation: none; }
+  .say { transition: none; }
 }

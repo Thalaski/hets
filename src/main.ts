@@ -1,7 +1,9 @@
 import qrcode from 'qrcode-generator';
 import type { ClientEvent } from './client';
+import { Coach, TOUR } from './coach';
 import { courtDefs } from './court';
 import * as E from './engine';
+import { Lesson, lessonSession } from './lesson';
 import { cleanCode, newCode } from './net';
 import type { Cmd, Pace, View } from './protocol';
 import { getName, hostGame, joinGame, remembered, setName, type Session } from './session';
@@ -17,6 +19,7 @@ document.body.insertAdjacentHTML('afterbegin', courtDefs);
 const app = document.getElementById('app')!;
 let session: Session | null = null;
 let table: Table | null = null;
+let coach: Coach | null = null;
 let notice = '';
 let splash: ReturnType<typeof setTimeout> | undefined;
 let shownRound = 0;
@@ -32,7 +35,15 @@ const openDialog = (html: string) => {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 };
-const showRules = () => openDialog(`${rulesHtml}<button class="primary" data-close>Stäng</button>`);
+const showRules = () =>
+  openDialog(`${rulesHtml}${session ? '' : '<button data-learn="lesson">Prova nybörjarrundan</button><button data-learn="tour">Visa hur bordet ser ut</button>'}<button class="primary" data-close>Stäng</button>`);
+dialog.addEventListener('click', (e) => {
+  const what = (e.target as HTMLElement).closest<HTMLElement>('[data-learn]')?.dataset.learn;
+  if (!what) return;
+  dialog.close();
+  if (what === 'solo') return start(() => hostGame(null, getName() || 'Du', onEvent), true);
+  learn(what === 'tour');
+});
 
 function setHash(hash: string) {
   try {
@@ -64,7 +75,8 @@ function home() {
            <button type="button" data-go="other">Något annat</button>`
         : `<button class="primary" type="button" data-go="host">Skapa spel</button>
            <div class="join"><input id="code" aria-label="Spelkod" placeholder="Spelkod" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" /><button data-go="join">Gå med</button></div>`}
-      <button type="button" class="${DEMO ? 'primary' : ''}" data-go="solo">Öva mot datorn</button>
+      <div class="two-up"><button type="button" data-go="learn">Lär dig spela</button>
+      <button type="button" class="${DEMO ? 'primary' : ''}" data-go="solo">Öva mot datorn</button></div>
       <button type="button" class="link" data-go="rules">Så spelar man</button>
       <p class="fine">${DEMO
         ? 'Det här är övningsversionen. Spel med vänner kräver att appen ligger på en egen webbadress.'
@@ -81,6 +93,7 @@ function home() {
     }
     const name = val('name');
     if (name) setName(name);
+    if (what === 'learn') return learn();
     if (what === 'solo') return start(() => hostGame(null, name || 'Du', onEvent), true);
     if (!name) {
       document.getElementById('name')!.focus();
@@ -124,14 +137,47 @@ function start(make: () => Session, solo = false) {
   draw();
 }
 
+/** Nybörjarrundan, eller bara beskrivningen av bordet på samma upplägg. */
+function learn(tourOnly = false) {
+  const s = lessonSession(onEvent);
+  start(() => s);
+  if (tourOnly) {
+    coach = new Coach(table!, TOUR, { done: () => quit() });
+    return;
+  }
+  const { client } = s;
+  coach = new Coach(table!, client.steps, {
+    step: (i) => client.step(i),
+    done: (complete) => {
+      quit();
+      if (!complete) return;
+      openDialog(`<h2>Nu kan du spela Hets</h2><p>Öva mot datorn i din egen takt, eller skapa ett spel och bjud in vänner. Frågetecknet på bordet förklarar allt igen.</p>
+        <button class="primary" data-learn="solo">Öva mot datorn</button><button data-close>Till startsidan</button>`);
+    },
+  });
+  client.advance = () => coach?.next();
+  client.nudge = () => coach?.nudge();
+}
+
+/** Förklara bordet mitt i ett spel. Spelet pausas inte. */
+function tour() {
+  if (!table || !session || session.client instanceof Lesson) return;
+  coach?.close();
+  coach = new Coach(table, TOUR, { done: () => (coach = null) });
+}
+
 function quit(why = '') {
+  coach?.close();
+  coach = null;
+  const invited = session && !session.code ? location.hash : '';
   session?.leave();
   session = null;
   table?.destroy();
   table = null;
   clearTimeout(splash);
+  splash = undefined;
   dialog.close();
-  setHash('');
+  setHash(invited);
   notice = why;
   home();
 }
@@ -175,13 +221,15 @@ function draw() {
     return setScreen('wait', `<div class="panel"><h2>${head} ${esc(s.code)}</h2><p>${text}</p><button data-cmd="quit">Avbryt</button></div>`);
   }
   if (v.phase === 'lobby') {
+    coach?.close();
+    coach = null;
     table?.destroy();
     table = null;
     shownRound = 0;
     return setScreen('lobby', lobbyHtml(s, v));
   }
   if (!table) {
-    table = new Table(s, menu);
+    table = new Table(s, menu, tour);
     app.prepend(table.el);
   }
   table.render();
@@ -192,6 +240,8 @@ function draw() {
     return;
   }
   if (v.phase === 'end' || v.phase === 'match') {
+    coach?.close();
+    coach = null;
     if (shownRound === v.roundNo) return setScreen('over', scoreHtml(s, v));
     // Visa ropet först, sedan ställningen.
     if (splash === undefined) {
@@ -296,6 +346,7 @@ function menu() {
   const v = s.client.view!;
   const active = ['setup', 'count', 'play'].includes(v.phase);
   openDialog(`<h2>${s.code ? `Spel ${esc(s.code)}` : 'Övningsspel'}</h2>
+    ${s.client instanceof Lesson || !active ? '' : '<button data-cmd="tour">Förklara bordet</button>'}
     <button data-cmd="rules">Så spelar man</button>
     ${s.isHost && active ? '<button data-cmd="abort">Avbryt rundan utan poäng</button>' : ''}
     ${s.isHost ? '<button data-cmd="lobby">Avsluta matchen</button>' : ''}
@@ -309,6 +360,10 @@ document.addEventListener('click', (e) => {
   const v = b.dataset.v ?? '';
   const c = b.dataset.cmd!;
   if (c === 'rules') return showRules();
+  if (c === 'tour') {
+    dialog.close();
+    return tour();
+  }
   if (c === 'quit') return quit();
   if (c === 'share') return void share(b);
   const cmds: Record<string, Cmd> = {

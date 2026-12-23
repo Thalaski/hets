@@ -21,6 +21,8 @@ hitta varandra (via [Trystero](https://github.com/dmotz/trystero)).
 | `src/net.ts` | WebRTC. Här läggs TURN-servrar till vid behov. |
 | `src/table.ts` | Spelbordet: layout, animation, tryck och dragning. |
 | `src/court.ts` | Figurerna på knekt, dam och kung. |
+| `src/coach.ts` | Guiden som pekar ut delar av bordet, och beskrivningen av bordet. |
+| `src/lesson.ts` | Nybörjarrundan: bestämt upplägg och ett drag i taget. |
 | `src/main.ts` | Startsida, lobby, poäng och meny. |
 
 ## Bra att veta
