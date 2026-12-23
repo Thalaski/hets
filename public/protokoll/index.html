@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Hetsprotokoll</title>
-<meta name="claude:search" content="Protokoll för kortspelet Hets med riktiga kort. Den som för protokollet markerar vem som hetsade och fyller i utspelade kort och tiokort kvar för varje spelare, och sidan räknar ut poängen per omgång och ställningen. Falurött bord med ett vitt protokoll. Poängblock, scorekeeper.">
+<meta name="claude:search" content="Protokoll för kortspelet Hets med riktiga kort. Den som för protokollet markerar vem som hetsade och fyller i utspelade kort och tiokort kvar för varje spelare, och sidan räknar ut poängen per omgång och ställningen. Varje omgång kan tidtas, och tidigare matcher ger statistik per spelare. Falurött bord med ett vitt protokoll. Poängblock, scorekeeper.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4d150e">
 <meta name="description" content="För protokoll när ni spelar Hets med riktiga kort.">
@@ -16,7 +16,7 @@
 html,body{height:100%}
 body{margin:0;background:repeating-linear-gradient(90deg,#0000 0 62px,var(--djup) 62px 64px) var(--falu);color:var(--vit);font:600 18px/1.4 'Barlow Condensed','Arial Narrow',sans-serif;-webkit-tap-highlight-color:transparent}
 #app{min-height:100%;display:flex;flex-direction:column}
-h1,h2,p,ul{margin:0}
+h1,h2,p,ul,ol{margin:0}
 h1,h2,strong,.n{font-weight:800}
 h1{font-size:clamp(34px,10vw,52px);line-height:1.05;text-wrap:balance;overflow-wrap:anywhere}
 h2{font-size:26px;line-height:1.1}
@@ -82,6 +82,36 @@ td.hets .neg{color:var(--blad)}
 .matcher li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .matcher li>button:first-child{text-align:left;padding:8px 14px;line-height:1.25;overflow-wrap:anywhere}
 .matcher small{display:block;color:var(--dov);font-size:16px}
+/* Tidtagning */
+.tid{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px 10px 16px}
+.tid p{flex:1 0 96px;line-height:1.1}
+.tid .n{display:block;font-size:34px;font-variant-numeric:tabular-nums}
+.tid.gar{background:#ffe3a6}
+.tid .plain{font-size:17px}
+.tidf{display:flex;align-items:center;gap:8px}
+.tidf b{flex:1}
+.tidf input{width:64px;text-align:center;font-weight:800;font-size:22px}
+tbody th small{display:block;font-size:15px;color:var(--dov)}
+/* Statistik */
+.st th:first-child{width:auto;text-align:left;padding:0 0 0 14px}
+.st th,.st td{border-left:0;padding:8px 6px;width:23%}
+.st thead th,.st thead th:first-child{font-size:16px;line-height:1.15;padding-block:10px}
+.st td .n{font-size:24px}
+.st tbody th button{text-align:left;min-height:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st tr.vald>*{background:#ffe3a6}
+dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px}
+dt{font-size:16px;color:var(--dov);line-height:1.2}
+dd{margin:0;font-weight:800;font-size:30px;line-height:1.1}
+dd small{display:block;font-weight:600;font-size:16px;line-height:1.2}
+.staplar{list-style:none;padding:0;display:grid;gap:2px}
+.staplar li{display:grid;grid-template-columns:62px minmax(0,1fr) 44px;gap:8px;align-items:center;min-height:26px;font-size:16px}
+.staplar li:hover{background:#f3ebe0}
+.staplar span:last-child{text-align:right;font-weight:800}
+.bana{position:relative;height:16px}
+.bana i{position:absolute;top:0;bottom:0;background:var(--falu);border-radius:0 4px 4px 0}
+.bana i.minus{border-radius:4px 0 0 4px}
+.bana::after{content:'';position:absolute;left:var(--noll);top:-6px;bottom:-6px;width:1px;background:#b9aea2}
+.papper .fine{color:var(--dov)}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9;background:var(--blad);color:#fff;border-radius:8px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 32px)}
 .toast[hidden]{display:none}
 .toast:has(button[hidden]){padding:10px 16px}
@@ -139,15 +169,77 @@ function lage(m) {
 
 /** Vad som saknas eller inte kan stämma i en omgång. null = allt är rätt. */
 function kolla(d, namn) {
-  if (d.dod) return null;
-  if (!d.hets) return { text: 'Markera vem som hetsade, eller att ingen gjorde det.' };
-  for (const pid in d.s) {
+  if (!d.dod && !d.hets) return { text: 'Markera vem som hetsade, eller att ingen gjorde det.' };
+  if (!d.dod) for (const pid in d.s) {
     const { k, t } = d.s[pid];
     if (k === '') return { text: `Fyll i hur många kort ${namn(pid)} spelade ut.`, falt: `k-${pid}` };
     if (t === '') return { text: `Fyll i hur många tiokort ${namn(pid)} hade kvar.`, falt: `t-${pid}` };
     if (k + t > 52) return { text: `${namn(pid)} har bara 52 kort. Kontrollera siffrorna.`, falt: `k-${pid}` };
   }
+  if (d.tidf.s > 59) return { text: 'Sekunderna kan vara högst 59.', falt: 'tid-s' };
   return null;
+}
+
+/* ---- Tid ---- */
+
+const mmss = (sek) => `${Math.floor(sek / 60)}:${String(Math.floor(sek % 60)).padStart(2, '0')}`;
+/** m.tid = { ack: millisekunder före senaste starten, start: tidpunkt eller null }. Klockan går alltså även när skärmen är släckt. */
+const gatt = (m) => (m.tid ? (m.tid.ack + (m.tid.start ? Date.now() - m.tid.start : 0)) / 1000 : 0);
+const stanna = (m) => { if (m.tid) m.tid = { ack: gatt(m) * 1000, start: null }; };
+const tidf = (sek) => (sek ? { m: Math.floor(sek / 60), s: Math.floor(sek % 60) } : { m: '', s: '' });
+
+/* ---- Statistik ---- */
+
+const PERIODER = [['allt', 'Alla'], ['ar', 'I år'], ['manad', '30 dagar']];
+const iPeriod = (m, period) => period === 'ar' ? new Date(m.start).getFullYear() === new Date().getFullYear()
+  : period === 'manad' ? m.start > Date.now() - 30 * 864e5 : true;
+const nyckel = (namn) => namn.trim().toLocaleLowerCase('sv');
+
+/** Samma namn räknas som samma spelare i alla matcher. Döda omgångar räknas inte i snitten. */
+function statistik(matcher) {
+  const alla = new Map();
+  for (const m of matcher.filter((x) => x.rundor.length).sort((a, b) => a.start - b.start)) {
+    const vann = lage(m).vinnare;
+    for (const p of m.spelare) {
+      const med = m.rundor.filter((r) => r.s[p.id]);
+      if (!med.length) continue;
+      const x = alla.get(nyckel(p.namn)) ?? { nyckel: nyckel(p.namn), avgjorda: 0, vinster: 0, n: 0, hets: 0, p: 0, k: 0, t: 0, bast: null, snabbast: null, matcher: [] };
+      x.namn = p.namn;
+      if (vann) x.avgjorda++;
+      if (vann === p.id) x.vinster++;
+      const rak = med.filter((r) => !r.dod);
+      let summa = 0;
+      for (const r of rak) {
+        const v = poang(r, p.id);
+        summa += v;
+        x.k += r.s[p.id].k;
+        x.t += r.s[p.id].t;
+        x.bast = x.bast === null ? v : Math.max(x.bast, v);
+        if (r.hets === p.id) {
+          x.hets++;
+          if (r.tid) x.snabbast = x.snabbast === null ? r.tid : Math.min(x.snabbast, r.tid);
+        }
+      }
+      x.p += summa;
+      x.n += rak.length;
+      if (rak.length) x.matcher.push({ start: m.start, snitt: summa / rak.length, p: summa, n: rak.length });
+      alla.set(x.nyckel, x);
+    }
+  }
+  return [...alla.values()].filter((x) => x.n).sort((a, b) => b.p / b.n - a.p / a.n || b.hets - a.hets);
+}
+
+/** Är det här en match som sidan själv kan ha sparat? Används för inlästa filer. */
+function giltig(m) {
+  const okId = (x) => typeof x === 'string' && /^[a-z0-9]{1,12}$/.test(x);
+  const okTal = (x) => Number.isInteger(x) && x >= 0 && x <= 52;
+  if (!m || !okId(m.id) || !Number.isFinite(m.start) || !(Number.isInteger(m.mal) && m.mal > 0)) return false;
+  if (!Array.isArray(m.spelare) || m.spelare.length < 2 || m.spelare.length > 8 || !Array.isArray(m.rundor)) return false;
+  if (!m.spelare.every((p) => p && okId(p.id) && typeof p.namn === 'string' && p.namn.trim())) return false;
+  const ids = new Set(m.spelare.map((p) => p.id));
+  return m.rundor.every((r) => r && okId(r.id) && r.s && typeof r.s === 'object' && Object.keys(r.s).length
+    && Object.keys(r.s).every((x) => ids.has(x) && r.s[x] && (r.dod === true || (okTal(r.s[x].k) && okTal(r.s[x].t))))
+    && (r.dod === true || ids.has(r.hets)) && (r.tid == null || (Number.isFinite(r.tid) && r.tid > 0)));
 }
 
 /* ---- Sparat ---- */
@@ -159,6 +251,7 @@ try {
   const x = JSON.parse(localStorage.getItem(NYCKEL));
   if (x && x.v === 1) S = x;
 } catch {}
+S.stat ??= { period: 'allt', vem: null };
 function spara() {
   try { localStorage.setItem(NYCKEL, JSON.stringify(S)); sparar = true; } catch { sparar = false; }
 }
@@ -171,6 +264,13 @@ const lista = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} 
 const ram = (knapp, inne, fot = '') =>
   `<header><div><b>Hetsprotokoll</b>${knapp}</div></header><main>${sparar ? '' : '<p class="fel">Webbläsaren låter inte sidan spara. Protokollet försvinner om du stänger den.</p>'}${inne}</main>${fot && `<footer><div>${fot}</div></footer>`}`;
 
+const klockan = (m, nr) => {
+  const gar = !!m.tid?.start, har = gatt(m) > 0;
+  return `<div class="papper tid ${gar ? 'gar' : ''}"><p>${har || gar ? `Omgång ${nr}<span class="n" id="klocka" role="timer">${mmss(gatt(m))}</span>` : 'Ta tid på omgången, om ni vill'}</p>
+    ${har && !gar ? '<button class="plain" data-a="nolla">Nollställ</button>' : ''}<button data-a="klocka">${gar ? 'Stoppa' : har ? 'Fortsätt' : 'Starta tiden'}</button></div>`;
+};
+const snitt = (x) => x.toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace('-', '−');
+
 const vyer = {
   form() {
     const f = S.form, m = S.matcher.find((x) => x.id === f.mid);
@@ -180,8 +280,9 @@ const vyer = {
       S.matcher.length ? `<button class="plain" data-a="${m ? 'visa' : 'matcher'}">${m ? 'Avbryt' : 'Matcher'}</button>` : '',
       `<h1>${m ? 'Ändra matchen' : 'Vilka spelar?'}</h1>
       <div class="papper">
-        ${f.lag.map((p, i) => `<div class="lag"><input id="namn-${p.id}" data-namn="${p.id}" value="${esc(p.namn)}" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Spelare eller lag ${i + 1}" aria-label="Spelare eller lag ${i + 1}">${
+        ${f.lag.map((p, i) => `<div class="lag"><input id="namn-${p.id}" data-namn="${p.id}" value="${esc(p.namn)}" maxlength="20" list="kanda" autocomplete="off" autocapitalize="words" enterkeyhint="next" placeholder="Spelare eller lag ${i + 1}" aria-label="Spelare eller lag ${i + 1}">${
           f.lag.length > 2 && !spelat.has(p.id) ? `<button data-a="bort" data-id="${p.id}" aria-label="Ta bort spelare ${i + 1}">×</button>` : ''}</div>`).join('')}
+        <datalist id="kanda">${[...new Set(S.matcher.flatMap((x) => x.spelare.map((p) => p.namn)))].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
         ${f.lag.length < 8 ? '<div><button data-a="till">Lägg till spelare</button></div>' : ''}
       </div>
       <div class="papper"><h2>Först till</h2><div class="rad val">
@@ -204,23 +305,26 @@ const vyer = {
       : `Först till ${m.mal} poäng.`;
     return ram('<button class="plain" data-a="matcher">Matcher</button>',
       `<div><h1>${esc(rubrik)}</h1><p>${under}</p></div>
+      ${l.vinnare ? '' : klockan(m, n + 1)}
       <div class="scroll" tabindex="0" role="region" aria-label="Protokoll"><table style="min-width:${52 + m.spelare.length * 68}px">
         <thead><tr><th scope="col" aria-label="Omgång"></th>${m.spelare.map((p) =>
           `<th scope="col" class="${n && u[p.id].p === hogst ? 'led' : ''}"><span title="${esc(p.namn)}">${esc(p.namn)}</span><span class="n">${tal(u[p.id].p)}</span></th>`).join('')}</tr></thead>
-        <tbody>${m.rundor.map((r, i) => `<tr><th scope="row"><button data-a="andra" data-id="${r.id}" aria-label="Ändra omgång ${i + 1}">${i + 1}</button></th>${m.spelare.map((p) => {
+        <tbody>${m.rundor.map((r, i) => `<tr><th scope="row"><button data-a="andra" data-id="${r.id}" aria-label="Ändra omgång ${i + 1}${r.tid ? `, tid ${mmss(r.tid)}` : ''}">${i + 1}${r.tid ? `<small>${mmss(r.tid)}</small>` : ''}</button></th>${m.spelare.map((p) => {
           if (!r.s[p.id]) return '<td><small>Ej med</small></td>';
           const v = poang(r, p.id), s = r.s[p.id], h = !r.dod && r.hets === p.id;
           return `<td class="${h ? 'hets' : ''}"><span class="n ${v < 0 ? 'neg' : ''}">${tal(v)}</span><small>${r.dod ? 'Död' : h ? `Hets, ${s.k}` : `${s.k} − ${2 * s.t}`}</small></td>`;
         }).join('')}</tr>`).join('') || `<tr><td colspan="${m.spelare.length + 1}" style="border-left:0;padding:22px 16px">Här syns poängen för varje omgång.</td></tr>`}</tbody>
       </table></div>
       ${n ? '<p class="fine">Under poängen står utspelade kort minus avdraget för tiokort, två poäng per kort. Tryck på omgångens nummer för att ändra.</p>' : ''}
-      <div class="rad"><button data-a="installningar">Spelare och mål</button>${n ? '<button data-a="kopiera">Kopiera protokollet</button>' : ''}</div>`,
+      <div class="rad"><button data-a="installningar">Spelare och mål</button>${n ? '<button data-a="kopiera">Kopiera protokollet</button><button data-a="statistik">Statistik</button>' : ''}</div>`,
       l.vinnare ? '<button class="primary" data-a="igen">Ny match med samma spelare</button>'
         : `<button class="primary" data-a="ny">För in omgång ${n + 1}</button>`);
   },
 
   runda() {
-    const m = match(), d = m.utkast, nr = d.id ? m.rundor.findIndex((r) => r.id === d.id) + 1 : m.rundor.length + 1;
+    const m = match(), d = m.utkast;
+    d.tidf ??= tidf(d.tid);
+    const nr = d.id ? m.rundor.findIndex((r) => r.id === d.id) + 1 : m.rundor.length + 1;
     const steg = (p, f, etikett) => {
       const las = d.dod || (f === 't' && d.hets === p.id), i = `${f}-${p.id}`;
       return `<div><label for="${i}">${etikett}</label><div class="steg">
@@ -234,6 +338,7 @@ const vyer = {
         <div class="topp"><h2>${esc(p.namn)}</h2><button class="h" data-a="hets" data-id="${p.id}" aria-pressed="${d.hets === p.id}" aria-label="${esc(p.namn)} hetsade">Hets</button><span class="n" id="p-${p.id}"></span></div>
         <div class="tva">${steg(p, 'k', 'Utspelade kort')}${steg(p, 't', 'Tiokort kvar')}</div></section>`).join('')}</div>
       <button class="dod" data-a="dod" aria-pressed="${!!d.dod}">Ingen hetsade, alla satt fast (0 poäng)</button>
+      <div class="papper tidf"><b>Tid (valfritt)</b><label for="tid-m">min</label><input id="tid-m" data-tal inputmode="numeric" maxlength="3" autocomplete="off" value="${d.tidf.m}"><label for="tid-s">sek</label><input id="tid-s" data-tal inputmode="numeric" maxlength="2" autocomplete="off" value="${d.tidf.s}"></div>
       <p class="fine">Har någon glömt hur många tiokort det var? Då räknas det som tio, enligt förbundets regler.</p>
       ${d.id ? '<div><button data-a="radera">Ta bort omgången</button></div>' : ''}
       <p class="fel" id="fel" role="alert"></p>`,
@@ -242,12 +347,43 @@ const vyer = {
 
   matcher() {
     return ram(match() ? '<button class="plain" data-a="visa">Tillbaka</button>' : '',
-      `<h1>Matcher</h1><div class="papper"><ul class="matcher">${S.matcher.slice().reverse().map((m) => {
+      `<h1>Matcher</h1>${S.matcher.some((m) => m.rundor.length) ? '<div><button data-a="statistik">Statistik</button></div>' : ''}<div class="papper"><ul class="matcher">${S.matcher.slice().reverse().map((m) => {
         const l = lage(m), u = summor(m);
         const dag = new Date(m.start).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' });
         return `<li><button data-a="oppna" data-id="${m.id}">${esc(m.spelare.map((p) => `${p.namn} ${tal(u[p.id].p)}`).join(', '))}<small>${dag}. ${l.vinnare ? `${esc(namnI(m)(l.vinnare))} vann.` : 'Pågår.'}</small></button><button data-a="slang" data-id="${m.id}" aria-label="Ta bort matchen från ${dag}">×</button></li>`;
-      }).join('') || '<li>Inga sparade matcher.</li>'}</ul></div>`,
+      }).join('') || '<li>Inga sparade matcher.</li>'}</ul></div>
+      <p class="fine">Matcherna finns bara i den här webbläsaren. Spara en kopia då och då, så kan du läsa in den om du byter mobil.</p>
+      <div class="rad">${S.matcher.length ? '<button data-a="exportera">Spara en kopia</button>' : ''}<button data-a="importera">Läs in en kopia</button><input type="file" id="fil" accept=".json,application/json" hidden></div>`,
       '<button class="primary" data-a="nymatch">Ny match</button>');
+  },
+
+  statistik() {
+    const valda = S.matcher.filter((m) => m.rundor.length && iPeriod(m, S.stat.period));
+    const st = statistik(valda), v = st.find((x) => x.nyckel === S.stat.vem) ?? st[0];
+    const rundor = valda.flatMap((m) => m.rundor), tider = rundor.flatMap((r) => (r.tid ? [r.tid] : []));
+    const antal = (n, en, fler) => `${n} ${n === 1 ? en : fler}`;
+    let inne = '<div class="papper"><p>Det finns inga omgångar att räkna på här än.</p></div>';
+    if (v) {
+      const lag = Math.min(0, ...v.matcher.map((x) => x.snitt)), vidd = Math.max(0, ...v.matcher.map((x) => x.snitt)) - lag || 1;
+      const noll = (-lag / vidd) * 100, ar = new Set(valda.map((m) => new Date(m.start).getFullYear())).size > 1;
+      inne = `<p>${antal(valda.length, 'match', 'matcher')} och ${antal(rundor.length, 'omgång', 'omgångar')}.${tider.length ? ` En omgång tar i snitt ${mmss(tider.reduce((a, b) => a + b) / tider.length)}.` : ''}</p>
+      <div class="scroll"><table class="st"><thead><tr><th scope="col">Spelare</th><th scope="col">Poäng per omgång</th><th scope="col">Vunna matcher</th><th scope="col">Hets</th></tr></thead><tbody>${st.map((x) =>
+        `<tr class="${x === v ? 'vald' : ''}"><th scope="row"><button data-a="vem" data-id="${esc(x.nyckel)}" aria-pressed="${x === v}">${esc(x.namn)}</button></th><td><span class="n">${snitt(x.p / x.n)}</span></td><td><span class="n">${x.vinster}</span></td><td><span class="n">${x.hets}</span></td></tr>`).join('')}</tbody></table></div>
+      <div class="papper"><h2>${esc(v.namn)}</h2><dl>
+        <div><dt>Vunna matcher</dt><dd>${v.vinster}<small>av ${antal(v.avgjorda, 'avgjord', 'avgjorda')}</small></dd></div>
+        <div><dt>Hets</dt><dd>${Math.round((100 * v.hets) / v.n)} %<small>${v.hets} av ${antal(v.n, 'omgång', 'omgångar')}</small></dd></div>
+        <div><dt>Utspelade kort per omgång</dt><dd>${snitt(v.k / v.n)}</dd></div>
+        <div><dt>Tiokort kvar per omgång</dt><dd>${snitt(v.t / v.n)}</dd></div>
+        <div><dt>Bästa omgång</dt><dd>${tal(v.bast)}<small>poäng</small></dd></div>
+        ${v.snabbast ? `<div><dt>Snabbaste hets</dt><dd>${mmss(v.snabbast)}</dd></div>` : ''}</dl></div>
+      <div class="papper"><h2>Poäng per omgång, match för match</h2><ol class="staplar" style="--noll:${noll}%">${v.matcher.slice().reverse().map((x) => {
+        const b = (Math.abs(x.snitt) / vidd) * 100;
+        return `<li title="${tal(x.p)} poäng på ${antal(x.n, 'omgång', 'omgångar')}"><span>${new Date(x.start).toLocaleDateString('sv-SE', ar ? { day: 'numeric', month: 'numeric', year: '2-digit' } : { day: 'numeric', month: 'short' })}</span><span class="bana"><i class="${x.snitt < 0 ? 'minus' : ''}" style="left:${x.snitt < 0 ? noll - b : noll}%;width:${b}%"></i></span><span>${snitt(x.snitt)}</span></li>`;
+      }).join('')}</ol></div>
+      <p class="fine">Samma namn räknas som samma spelare. Döda omgångar räknas inte i snitten.</p>`;
+    }
+    return ram('<button class="plain" data-a="matcher">Matcher</button>',
+      `<h1>Statistik</h1><div class="rad val">${PERIODER.map(([k, t]) => `<button data-a="period" data-id="${k}" aria-pressed="${S.stat.period === k}">${t}</button>`).join('')}</div>${inne}`);
   },
 };
 
@@ -257,6 +393,7 @@ function rita(topp = true) {
   spara();
   $('#app').innerHTML = vyer[S.vy]();
   if (S.vy === 'runda') visaPoang();
+  vaken();
   if (topp) scrollTo(0, 0);
 }
 function visaPoang() {
@@ -275,6 +412,21 @@ function fel(f) {
   $('#fel').scrollIntoView({ block: 'nearest' });
 }
 
+/** Håller skärmen tänd medan tiden går, om webbläsaren kan. */
+let las = null;
+async function vaken() {
+  const vill = S.vy === 'match' && !!match()?.tid?.start && document.visibilityState === 'visible';
+  try {
+    if (vill && (!las || las.released)) las = await navigator.wakeLock.request('screen');
+    else if (!vill && las) { las.release(); las = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', vaken);
+setInterval(() => {
+  const e = $('#klocka');
+  if (e && match()?.tid?.start) e.textContent = mmss(gatt(match()));
+}, 250);
+
 let klocka, forr;
 function toast(text, angra) {
   forr = angra;
@@ -290,7 +442,7 @@ function somText(m) {
   return [
     `Hets, ${new Date(m.start).toLocaleDateString('sv-SE')}`,
     ...m.rundor.map((r, i) => `Omgång ${i + 1}: ${m.spelare.filter((p) => r.s[p.id]).map((p) =>
-      `${p.namn} ${tal(poang(r, p.id))}${!r.dod && r.hets === p.id ? ' (hets)' : ''}`).join(', ')}${r.dod ? ' (död)' : ''}`),
+      `${p.namn} ${tal(poang(r, p.id))}${!r.dod && r.hets === p.id ? ' (hets)' : ''}`).join(', ')}${r.dod ? ' (död)' : ''}${r.tid ? `, ${mmss(r.tid)}` : ''}`),
     `Totalt: ${m.spelare.map((p) => `${p.namn} ${tal(u[p.id].p)}`).join(', ')}`,
     ...(l.vinnare ? [`${namn(l.vinnare)} vann.`] : []),
   ].join('\n');
@@ -330,7 +482,11 @@ const gor = {
       m.mal = f.mal;
       if (andrat) m.utkast = null;
       S.vy = 'match';
-    } else nyMatch(lag, f.mal);
+    } else {
+      nyMatch(lag, f.mal);
+      // Be webbläsaren att inte rensa matcherna när det blir ont om plats.
+      navigator.storage?.persist?.().catch(() => {});
+    }
     S.form = tomForm();
     rita();
   },
@@ -343,7 +499,8 @@ const gor = {
   },
   ny() {
     const m = match();
-    m.utkast = { id: null, hets: null, dod: false, s: Object.fromEntries(lage(m).kvar.map((x) => [x, { k: '', t: '' }])) };
+    stanna(m);
+    m.utkast = { id: null, hets: null, dod: false, tidf: tidf(gatt(m)), s: Object.fromEntries(lage(m).kvar.map((x) => [x, { k: '', t: '' }])) };
     S.vy = 'runda';
     rita();
   },
@@ -353,6 +510,13 @@ const gor = {
     S.vy = 'runda';
     rita();
   },
+  klocka() {
+    const m = match();
+    if (m.tid?.start) stanna(m);
+    else m.tid = { ack: m.tid?.ack ?? 0, start: Date.now() };
+    rita(false);
+  },
+  nolla() { match().tid = null; rita(false); },
   igen() { const m = match(); nyMatch(m.spelare.map((p) => ({ ...p })), m.mal); rita(); },
   kopiera() {
     navigator.clipboard.writeText(somText(match())).then(() => toast('Protokollet är kopierat'), () => toast('Webbläsaren tillät inte kopiering'));
@@ -382,6 +546,9 @@ const gor = {
   spara() {
     const m = match(), d = m.utkast, f = kolla(d, namnI(m));
     if (f) return fel(f);
+    d.tid = (+d.tidf.m || 0) * 60 + (+d.tidf.s || 0) || null;
+    delete d.tidf;
+    if (!d.id) m.tid = null;
     const i = m.rundor.findIndex((r) => r.id === d.id);
     if (i < 0) m.rundor.push({ ...d, id: id() });
     else m.rundor[i] = d;
@@ -416,6 +583,17 @@ const gor = {
     rita(false);
     toast('Matchen är borttagen', fore);
   },
+  statistik() { S.vy = 'statistik'; rita(); },
+  period(b) { S.stat.period = b.dataset.id; rita(false); },
+  vem(b) { S.stat.vem = b.dataset.id; rita(false); },
+  exportera() {
+    const a = document.createElement('a'), d = new Date();
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ v: 1, matcher: S.matcher })], { type: 'application/json' }));
+    a.download = `hetsprotokoll-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+  importera() { $('#fil').click(); },
   nymatch() { S.form = tomForm(); S.vy = 'form'; rita(); },
   angra() { S = JSON.parse(forr); $('#toast').hidden = true; rita(); },
 };
@@ -429,6 +607,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.id === 'fil') return;
   $('#toast').hidden = true;
   if (t.dataset.namn) S.form.lag.find((p) => p.id === t.dataset.namn).namn = t.value;
   else {
@@ -438,12 +617,33 @@ document.addEventListener('input', (e) => {
       document.querySelectorAll('[data-a=mal]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.n === S.form.mal));
     } else {
       const [f, pid] = t.id.split('-');
-      match().utkast.s[pid][f] = t.value === '' ? '' : +t.value;
+      const d = match().utkast;
+      (f === 'tid' ? d.tidf : d.s[pid])[f === 'tid' ? pid : f] = t.value === '' ? '' : +t.value;
       visaPoang();
     }
   }
   if ($('#fel')) $('#fel').textContent = '';
   spara();
+});
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'fil' || !e.target.files[0]) return;
+  let nya;
+  try { nya = JSON.parse(await e.target.files[0].text()).matcher; } catch {}
+  if (!Array.isArray(nya) || !nya.every(giltig)) return toast('Filen är inte en kopia av protokollet');
+  const fore = JSON.stringify(S);
+  let antal = 0;
+  for (const m of nya) {
+    const i = S.matcher.findIndex((x) => x.id === m.id);
+    if (i >= 0 && S.matcher[i].rundor.length >= m.rundor.length) continue;
+    const ren = { id: m.id, start: m.start, mal: m.mal, spelare: m.spelare, rundor: m.rundor, utkast: null, tid: null };
+    if (i < 0) S.matcher.push(ren);
+    else S.matcher[i] = ren;
+    antal++;
+  }
+  S.matcher.sort((a, b) => a.start - b.start);
+  rita();
+  if (antal) toast(antal === 1 ? 'En match lästes in' : `${antal} matcher lästes in`, fore);
+  else toast('Alla matcher i kopian fanns redan');
 });
 document.addEventListener('focusin', (e) => { if ('tal' in e.target.dataset) e.target.select(); });
 document.addEventListener('keydown', (e) => {

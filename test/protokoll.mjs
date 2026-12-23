@@ -125,8 +125,84 @@ try {
   await a('visa');
   await p.setViewportSize({ width: 1100, height: 760 });
   await shot('p-bred');
+  await p.setViewportSize({ width: 360, height: 740 });
+
+  // Tidtagning: går vidare vid omladdning, följer med in i omgången och går att rätta.
+  await p.clock.install({ time: new Date(2026, 11, 24, 12) });
+  await p.reload();
+  await a('klocka');
+  await p.clock.runFor(65_300);
+  assert.match(await p.textContent('#klocka'), /^1:0[56]$/);
+  await p.reload();
+  await p.clock.runFor(60_000);
+  assert.match(await p.textContent('#klocka'), /^2:0[5-7]$/);
+  await shot('p-tid');
+  await ryms();
+  await a('ny');
+  assert.equal(await p.inputValue('#tid-m'), '2');
+  await a('avbryt');
+  await a('klocka');
+  await p.clock.runFor(10_000);
+  await omgang(0, Array.from({ length: 8 }, (_, i) => [20 - i, 1]));
+  assert.match(await p.textContent('tbody tr:nth-child(2) th small'), /^2:1[5-9]$/);
+  assert.equal(await p.locator('#klocka').count(), 0);
+  await p.click('tbody tr:nth-child(1) button');
+  await p.fill('#tid-m', '1');
+  await p.fill('#tid-s', '75');
+  await a('spara');
+  assert.match(await p.textContent('#fel'), /59/);
+  await p.fill('#tid-s', '45');
+  await a('spara');
+  assert.equal(await p.textContent('tbody tr:nth-child(1) th small'), '1:45');
+
+  // Statistik: räknat för hand ur de tre matcherna ovan.
+  await a('statistik');
+  const rad = (n) => p.$$eval('.st tbody tr', (e, x) => e.map((r) => [...r.children].map((c) => c.textContent)).find((r) => r[0] === x), n);
+  // Anna: 18 + 8 + 24 + 10 och 50, alltså 110 på 5 omgångar. Vann en match, hets i tre omgångar.
+  assert.deepEqual(await rad('Anna'), ['Anna', '22,0', '1', '3']);
+  // Björn: −9 + 18 + 10 och 1 på 4 omgångar.
+  assert.deepEqual(await rad('Björn'), ['Björn', '5,0', '0', '1']);
+  assert.match(await p.textContent('main > p'), /3 matcher och 8 omgångar.*2:0[0-2]/);
+  await p.click('.st button:text-is("Anna")');
+  assert.match(await p.textContent('dl'), /60 %3 av 5 omgångar/);
+  assert.equal(await p.locator('.staplar li').count(), 2);
+  await ryms();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/p-statistik.png`, fullPage: true });
+
+  // Kopia ut, allt bort, kopian in igen.
+  await a('matcher');
+  const [fil] = await Promise.all([p.waitForEvent('download'), a('exportera')]);
+  const kopia = readFileSync(await fil.path(), 'utf8');
+  await p.evaluate(() => localStorage.clear());
+  await p.reload();
+  await starta(['X', 'Y']);
+  await a('matcher');
+  const las = (text) => p.setInputFiles('#fil', { name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await las(kopia.replace(/"id":"[a-z0-9]+"/, '"id":"\\"><img>"'));
+  await p.waitForSelector('#toast:has-text("inte en kopia")');
+  await las(kopia);
+  await p.waitForSelector('#toast:has-text("3 matcher")');
+  assert.equal(await p.locator('.matcher li').count(), 4);
+  await shot('p-kopia');
+  await las(kopia);
+  await p.waitForSelector('#toast:has-text("fanns redan")');
+
+  // Matcher sparade av förra versionen, utan tid och statistik, går att öppna, ändra och räkna på.
+  await p.evaluate(() => localStorage.setItem('hetsprotokoll', JSON.stringify({
+    v: 1, nu: 'm1', vy: 'match', form: { mid: null, mal: 100, lag: [] },
+    matcher: [{ id: 'm1', start: 1798040000000, mal: 100, utkast: null, spelare: [{ id: 'a', namn: 'Anna' }, { id: 'b', namn: 'Bo' }],
+      rundor: [{ id: 'r1', hets: 'a', dod: false, s: { a: { k: 20, t: 0 }, b: { k: 4, t: 5 } } }] }],
+  })));
+  await p.reload();
+  assert.deepEqual(await totalt(), ['20', '−6']);
+  await p.click('tbody tr:nth-child(1) button');
+  await a('spara');
+  await a('statistik');
+  assert.deepEqual(await rad('Bo'), ['Bo', '−6,0', '0', '0']);
+  await p.click('.st button:text-is("Bo")');
+  await shot('p-minus');
   assert.deepEqual(errors, []);
-  console.log('✓ protokollet räknar, sparar, ändrar, ångrar och avgör rätt');
+  console.log('✓ protokollet räknar, sparar, ändrar, ångrar, tidtar och för statistik rätt');
 } catch (e) {
   await shot('p-fel');
   console.error(e, errors);

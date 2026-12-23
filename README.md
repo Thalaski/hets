@@ -28,7 +28,8 @@ hitta varandra (via [Trystero](https://github.com/dmotz/trystero)).
 ## Protokollet
 
 `public/protokoll/` är en fristående sida för att föra protokoll när man spelar med riktiga kort. Den publiceras på
-`/protokoll/`, delar ingen kod med spelet och sparar matcherna i webbläsaren. `npm run test:protokoll` provkör den.
+`/protokoll/`, delar ingen kod med spelet och sparar matcherna i webbläsaren (`localStorage`, nyckeln `hetsprotokoll`).
+Statistiken räknas fram ur de sparade matcherna, så äldre sparat format måste fortsätta gå att läsa. `npm run test:protokoll` provkör den.
 
 ## Bra att veta
 
