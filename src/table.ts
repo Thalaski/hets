@@ -10,6 +10,8 @@ interface Spot {
   /** Skala relativt kortbredden i det egna fältet. */
   s: number;
   z: number;
+  /** Lutning i grader, runt en punkt strax under kortet. */
+  r?: number;
   back?: boolean;
 }
 interface Rect { x: number; y: number; w: number; h: number }
@@ -27,6 +29,8 @@ interface Drag {
 const RATIO = 1.42;
 const GAP = 7;
 const HINT_WAIT = 5000;
+/** Solfjädern med vändkort: varje kort bakåt lutar så här många grader och sticker upp så här mycket av korthöjden. */
+const FAN = { tilt: 6, rise: 0.27 };
 
 /** Spelbordet. Varje kort är ett element som glider till sin plats när läget ändras. */
 export class Table {
@@ -52,7 +56,6 @@ export class Table {
   private overview = false;
   private round = -1;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
-  private lastStage = 0;
   private ro: ResizeObserver;
 
   constructor(
@@ -200,7 +203,12 @@ export class Table {
       case 'stage': return dom('.stage');
       case 'flip': case 'stuck': return dom(`[data-a=${kind}]`);
       case 'stock': return dom('.slot.stock');
-      case 'waste': return dom('.slot.waste');
+      case 'waste': {
+        const r = dom('.slot.waste');
+        const behind = Math.min(2, Math.max(0, (f?.waste.length ?? 0) - 1));
+        const [dx, dy] = [behind * cw * 0.19, behind * ch * FAN.rise];
+        return r && { x: r.x - dx, y: r.y - dy, w: r.w + dx, h: r.h + dy };
+      }
       case 'shared': return { ...this.shared, x: fx + this.shared.x, y: fy + this.shared.y };
       case 'tens': return f ? cards(f.tens) : null;
       case 'ten': return f ? cards(f.tens.slice(-1)) : null;
@@ -225,7 +233,6 @@ export class Table {
 
     if (v.roundNo !== this.round) {
       this.round = v.roundNo;
-      this.lastStage = 0;
       this.sel = null;
       this.drag = null;
       this.resetHint();
@@ -233,9 +240,6 @@ export class Table {
       this.cards.clear();
       this.felt.replaceChildren();
     }
-    if (v.stage > this.lastStage && v.phase === 'play')
-      this.toast(`Alla har fastnat. Nu gäller ${E.STAGE_NAMES[v.stage].toLowerCase()}.`, 'big');
-    this.lastStage = v.stage;
 
     const foes = v.pub.flatMap((p, t) => (p && t !== me ? [t] : []));
     this.measure(W, H, foes.length + 1, !!f);
@@ -268,28 +272,42 @@ export class Table {
         slots.push({ cls: `col ${legal.includes(c) ? 'legal' : ''}`, x, y: top, s: 1 });
         const dn = f.down[c].length;
         const dStep = ch * 0.1;
-        const room = colH - ch - dn * dStep;
+        // Högen ovanför vändkorten lämnar plats åt solfjädern.
+        const fanRoom = c === 3 ? ch * FAN.rise * 2 : 0;
+        const room = colH - fanRoom - ch - dn * dStep;
         const uStep = up.length > 1 ? Math.min(ch * 0.29, room / (up.length - 1)) : 0;
         f.down[c].forEach((card, i) => spots.set(`${me}:${card}`, { x, y: top + i * dStep, s: 1, z: i, back: true }));
         up.forEach((card, i) => spots.set(`${me}:${card}`, { x, y: top + dn * dStep + i * uStep, s: 1, z: dn + i }));
         return { x, y: top, w: cw, h: colH };
       });
       const right = own.x + own.w;
-      const stockX = right - cw;
+      // På smala skärmar krymper bläddringshögen, så att solfjädern får plats.
+      const ss = own.w < cw * 5.9 ? 0.82 : 1;
+      const stockX = right - cw * ss;
+      const stockY = rowY + (ch * (1 - ss)) / 2;
       const wasteX = stockX - cw - GAP;
-      const fan = wasteX - own.x - GAP;
-      const tStep = f.tens.length > 1 ? Math.min(cw * 0.5, (fan - cw) / (f.tens.length - 1)) : 0;
-      f.tens.forEach((card, i) => spots.set(`${me}:${card}`, { x: own.x + i * tStep, y: rowY, s: 1, z: i }));
-      f.waste.slice(-3).forEach((card, i) => spots.set(`${me}:${card}`, { x: wasteX, y: rowY, s: 1, z: i }));
+      const fan = wasteX - own.x - cw * 0.2;
+      // De tio närmast på tur ligger glest. Har laget fler läggs resten tätt under.
+      const extra = Math.max(0, f.tens.length - 10);
+      const tight = cw * 0.05;
+      const tStep = f.tens.length > 1 ? Math.min(cw * 0.5, (fan - cw - extra * tight) / (f.tens.length - extra - 1)) : 0;
+      f.tens.forEach((card, i) =>
+        spots.set(`${me}:${card}`, { x: own.x + Math.min(i, extra) * tight + Math.max(0, i - extra) * tStep, y: rowY, s: 1, z: i }));
+      // Vändkorten i solfjäder: det översta rakt, de som är på tur sedan snett bakom.
+      const seen = f.waste.slice(-3);
+      seen.forEach((card, i) =>
+        spots.set(`${me}:${card}`, {
+          x: wasteX, y: rowY - (seen.length - 1 - i) * ch * FAN.rise, s: 1, z: 20 + i, r: (i - seen.length + 1) * FAN.tilt,
+        }));
       slots.push({ cls: 'waste', x: wasteX, y: rowY, s: 1 });
       slots.push({
-        cls: `stock ${f.stock.length ? 'full' : ''}`, x: stockX, y: rowY, s: 1, act: 'draw',
+        cls: `stock ${f.stock.length ? 'full' : ''}`, x: stockX, y: stockY, s: ss, act: 'draw',
         text: f.stock.length ? String(f.stock.length) : f.waste.length ? 'Vänd' : '',
       });
       slotsHtml = v.phase === 'setup' && !f.dir
         ? `<div class="ask" style="left:${own.x}px;width:${own.w}px;bottom:${H - rowY + 10}px"><p>Från vilket håll tar du tiokorten?</p><button data-a="left">Vänster</button><button data-a="right">Höger</button></div>`
         : '';
-      this.stockAt = { x: stockX, y: rowY };
+      this.stockAt = { x: stockX, y: stockY, s: ss };
     } else this.cols = [];
 
     const under = slots
@@ -325,7 +343,7 @@ export class Table {
     this.onLayout?.();
   }
 
-  private stockAt = { x: 0, y: 0 };
+  private stockAt = { x: 0, y: 0, s: 1 };
 
   private placeCards(spots: Map<string, Spot>, instant: boolean) {
     const v = this.s.client.view!;
@@ -349,15 +367,15 @@ export class Table {
         this.felt.append(el);
         if (!instant) {
           // Nya kort kommer från sin ägares hög: den egna bläddringshögen eller lagets skylt.
-          const from = t === me ? { ...this.stockAt, s: 1 } : this.chipSpot(t);
+          const from = t === me ? this.stockAt : this.chipSpot(t);
           if (v.phase !== 'setup' || t !== me) {
             el.style.transition = 'none';
-            el.style.transform = `translate(${from.x}px,${from.y}px) scale(${from.s})`;
+            el.style.transform = `translate(${from.x}px,${from.y}px) rotate(0deg) scale(${from.s})`;
             fresh.push([el, spot]);
           }
         }
       }
-      el.className = `card ${cardClass(c)} ${spot.back ? 'back' : ''} ${spot.s < 1 ? 'inpile' : ''} ${selected.includes(key) ? 'sel' : ''} ${t === me && c === this.hint ? 'hint' : ''}`;
+      el.className = `card ${cardClass(c)} ${spot.back ? 'back' : ''} ${spot.s < 1 ? 'inpile' : ''} ${spot.r ? 'peek' : ''} ${selected.includes(key) ? 'sel' : ''} ${t === me && c === this.hint ? 'hint' : ''}`;
       if (this.drag?.moving && this.drag.keys.includes(key)) continue;
       if (!fresh.some(([x]) => x === el)) this.put(el, spot, instant);
     }
@@ -368,7 +386,13 @@ export class Table {
   }
 
   private put(el: HTMLElement, p: Spot, instant: boolean) {
-    const tf = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.s.toFixed(3)})`;
+    // Korten har origo i övre vänstra hörnet. Flytta dem så att lutningen sker runt en punkt under kortet.
+    const a = ((p.r ?? 0) * Math.PI) / 180;
+    const px = this.cw / 2;
+    const py = this.cw * RATIO * 1.25;
+    const x = p.x + px - (px * Math.cos(a) - py * Math.sin(a));
+    const y = p.y + py - (px * Math.sin(a) + py * Math.cos(a));
+    const tf = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${p.r ?? 0}deg) scale(${p.s.toFixed(3)})`;
     if (el.dataset.tf === tf && !el.dataset.held) {
       el.style.zIndex = String(p.z);
       return;
@@ -541,7 +565,11 @@ export class Table {
   private down = (e: PointerEvent) => {
     const v = this.s.client.view;
     if (v?.phase !== 'play' || !v.field || this.drag || (e.target as HTMLElement).closest('button')) return;
-    if ((e.target as HTMLElement).closest('[data-act=draw]')) {
+    // Gå på plats i stället för element: ett kort på väg från högen ska inte ta emot nästa tryck.
+    const st = this.region('stock');
+    const box = this.el.getBoundingClientRect();
+    const [x, y] = [e.clientX - box.left, e.clientY - box.top];
+    if (st && x >= st.x && x <= st.x + st.w && y >= st.y && y <= st.y + st.h) {
       this.sel = null;
       this.act({ k: 'draw' });
       return;

@@ -112,7 +112,7 @@ export const TOUR: Step[] = [
   { at: ['shared'], title: 'Gemensamma fältet', go: 'Nästa', text: 'Här lägger alla. Varje hög börjar med ett ess och byggs uppåt i samma färg till kung. Pricken visar vem som lade kortet.' },
   { at: ['cols'], title: 'Dina fem högar', go: 'Nästa', text: 'Bygg nedåt i varannan röd och svart. Bara det nedersta kortet kan gå till gemensamma fältet, men du får flytta en hel rad mellan högarna.' },
   { at: ['tens'], title: 'Tiokorten', go: 'Nästa', text: 'De här ska bort. Bara kortet längst till höger går att spela. När de är slut är det hets och rundan är över.' },
-  { at: ['waste', 'stock'], title: 'Bläddringshögen', go: 'Nästa', text: 'Tryck på högen med baksidan upp för att vända kort. Det översta av de uppvända går att spela. När högen är slut trycker du för att börja om.' },
+  { at: ['waste', 'stock'], title: 'Bläddringshögen', go: 'Nästa', text: 'Tryck på högen med baksidan upp för att vända kort. Det främsta av de uppvända går att spela, och bakom ser du vilka som är på tur. När högen är slut trycker du för att börja om.' },
   { at: ['flip'], title: 'Avbryt varvet', go: 'Nästa', text: 'Vänder upp resten av bläddringshögen på en gång. Du får spela det sista kortet innan du börjar om.' },
   { at: ['stage'], title: 'Poäng och bläddring', go: 'Nästa', text: 'Dina poäng i matchen, och hur många kort du vänder: först i varvet och sedan varje gång.' },
   { at: ['stuck'], title: 'Jag är fast', go: 'Nästa', text: 'Tryck när du inte kan lägga något. När alla är fast vänds färre kort åt gången. Kan du fortfarande lägga får du veta det, och efter fem sekunder kan du be om en ledtråd.' },

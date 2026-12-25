@@ -110,6 +110,48 @@ it('släpper in en spelare igen med samma kort, även efter att värden laddat o
   host2.close();
 });
 
+it('räknar ned tre sekunder när alla har fastnat', () => {
+  const g = playing(['A', 'B']);
+  const round = (g.host as any).s.round as E.Round;
+  for (const f of round.fields)
+    Object.assign(f!, { up: [[38], [51], [12], [25], [32]], down: [[], [], [], [], []], tens: [4, 8], stock: [], waste: [] });
+  (g.host as any).changed();
+  g.flush();
+  g.clients.A.move({ k: 'stuck' });
+  g.flush();
+  expect(g.clients.A.view!.phase).toBe('play');
+  g.clients.B.move({ k: 'stuck' });
+  g.flush();
+  expect([g.clients.A.view!.phase, g.clients.A.view!.stage]).toEqual(['count', 1]);
+  vi.advanceTimersByTime(2900);
+  g.flush();
+  expect(g.clients.A.view!.phase).toBe('count');
+  // Laddar värden om mitt i ska rundan fortsätta, inte börja om med riktningsvalet.
+  const again = new Host('x', () => {}, undefined, g.saved());
+  expect((again as any).s.phase).toBe('play');
+  again.close();
+  vi.advanceTimersByTime(100);
+  g.flush();
+  expect(g.clients.A.view!.phase).toBe('play');
+});
+
+it('handikapp: värden väljer antal tiokort per lag', () => {
+  const g = setup(['A', 'B', 'C']);
+  g.clients.B.cmd({ c: 'tens', team: 1, n: 5 }); // bara värden får ändra
+  g.clients.A.cmd({ c: 'tens', team: 0, n: 15 });
+  g.clients.A.cmd({ c: 'tens', team: 2, n: 7 });
+  g.clients.A.cmd({ c: 'tens', team: 1, n: 99 });
+  g.flush();
+  expect(g.clients.B.view!.tens).toEqual({ 0: 15, 2: 7 });
+  g.host.disconnect('C'); // ett tomt lag lämnar inget handikapp efter sig
+  g.clients.A.cmd({ c: 'start' });
+  g.flush();
+  expect(g.clients.B.view!.tens).toEqual({ 0: 15 });
+  expect(g.clients.B.view!.pub.map((p) => p!.tens)).toEqual([15, 10]);
+  const f = g.clients.A.view!.field!;
+  expect([f.tens.length, f.stock.length]).toEqual([15, 22]);
+});
+
 it('tål skräp från nätet', () => {
   const g = playing(['A', 'B']);
   const junk: any[] = [null, 1, {}, { t: 'cmd' }, { t: 'cmd', seq: 1e6, cmd: null }];

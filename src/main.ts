@@ -236,7 +236,8 @@ function draw() {
 
   if (s.link === 'lost') return setScreen('over', `<div class="panel"><h2>Tappade kontakten med värden</h2><p>Försöker igen. Spelet fortsätter där ni var när värden är tillbaka.</p><button data-cmd="quit">Lämna spelet</button></div>`);
   if (v.phase === 'count') {
-    setScreen('count', '<b>Redo</b>');
+    const why = v.stage ? `<p>Alla har fastnat<br>Nu gäller ${E.STAGE_NAMES[v.stage].toLowerCase()}</p>` : '';
+    setScreen('count', `${why}<div><b>3</b><b>2</b><b>1</b></div>`);
     return;
   }
   if (v.phase === 'end' || v.phase === 'match') {
@@ -262,6 +263,25 @@ function draw() {
   setScreen('seat', seat);
 }
 
+/** Är de avancerade inställningarna utfällda? */
+let advanced = false;
+
+const tensOf = (v: View, t: number) => v.tens[t] ?? E.TENS.normal;
+
+/** Handikapp: antal tiokort per lag. Bara värden kan ändra, men alla ser vad som gäller. */
+function handicapHtml(v: View, teams: number[]): string {
+  const step = (t: number, n: number, label: string, name: string) =>
+    `<button data-cmd="tens" data-v="${t}:${n}" aria-label="${label} för ${name}" ${n < E.TENS.min || n > E.TENS.max ? 'disabled' : ''}>${label === 'Färre tiokort' ? '−' : '+'}</button>`;
+  const rows = teams
+    .map((t) => {
+      const name = esc(v.players.filter((p) => p.team === t).map((p) => p.name).join(' & '));
+      const n = tensOf(v, t);
+      return `<div class="set"><span>${dot(t)} ${name}</span><div class="stepper">${step(t, n - 1, 'Färre tiokort', name)}<output>${n}</output>${step(t, n + 1, 'Fler tiokort', name)}</div></div>`;
+    })
+    .join('');
+  return `<section class="adv"><h3>Antal tiokort</h3><p class="fine">Tio är det vanliga. Färre gör det lättare för spelaren, fler gör det svårare.</p>${rows}</section>`;
+}
+
 function lobbyHtml(s: Session, v: View): string {
   const mine = s.client.team;
   const teams = [...new Set(v.players.map((p) => p.team))].filter((t): t is number => t !== null).sort((a, b) => a - b);
@@ -274,7 +294,8 @@ function lobbyHtml(s: Session, v: View): string {
         .map((p) => `<span class="who">${esc(p.name)}${p.bot ? ' <small>dator</small>' : p.id === v.host && s.code ? ' <small>värd</small>' : ''}${
           s.isHost && p.id !== v.host ? `<button class="x" data-cmd="kick" data-v="${p.id}" aria-label="Ta bort ${esc(p.name)}">×</button>` : ''}</span>`)
         .join('');
-      return `<li style="--t:${TEAM_COLORS[t]}"><i class="cardback"></i><div>${who}</div>${
+      const odd = tensOf(v, t) === E.TENS.normal ? '' : `<small>${tensOf(v, t)} tiokort</small>`;
+      return `<li style="--t:${TEAM_COLORS[t]}"><i class="cardback"></i><div>${who}${odd}</div>${
         t !== mine && s.code ? `<button data-cmd="team" data-v="${t}">Byt hit</button>` : ''}</li>`;
     })
     .join('');
@@ -298,6 +319,7 @@ function lobbyHtml(s: Session, v: View): string {
     </div>
     <div class="set"><span>Spela till</span>${pick('target', v.target, [[30, '30'], [50, '50'], [100, '100']])}</div>
     ${bots ? `<div class="set"><span>Datorns takt</span>${pick('pace', v.pace, [['lugn', 'Lugn'], ['vanlig', 'Vanlig'], ['snabb', 'Snabb']])}</div>` : ''}
+    ${s.isHost ? `<button class="link adv-toggle" data-cmd="advanced" aria-expanded="${advanced}">${advanced ? 'Dölj avancerat' : 'Avancerat'}</button>${advanced ? handicapHtml(v, teams) : ''}` : ''}
     ${s.isHost
       ? `<button class="primary" data-cmd="start" ${teams.length < 2 ? 'disabled' : ''}>${teams.length < 2 ? 'Minst två lag behövs' : 'Dela ut korten'}</button>`
       : '<p class="fine">Värden delar ut när alla är med.</p>'}
@@ -366,6 +388,14 @@ document.addEventListener('click', (e) => {
   }
   if (c === 'quit') return quit();
   if (c === 'share') return void share(b);
+  if (c === 'advanced') {
+    advanced = !advanced;
+    return draw();
+  }
+  if (c === 'tens') {
+    const [team, n] = v.split(':').map(Number);
+    return session.client.cmd({ c: 'tens', team, n });
+  }
   const cmds: Record<string, Cmd> = {
     bot: { c: 'bot' }, start: { c: 'start' }, abort: { c: 'abort' }, lobby: { c: 'lobby' },
     kick: { c: 'kick', id: v }, team: { c: 'team', team: Number(v) }, target: { c: 'target', n: Number(v) }, pace: { c: 'pace', pace: v as Pace },

@@ -43,6 +43,8 @@ export interface View {
   players: PlayerInfo[];
   target: number;
   pace: Pace;
+  /** Lag som börjar med ett annat antal tiokort än tio. */
+  tens: Record<number, number>;
   teams: number[];
   names: Record<number, string>;
   roundNo: number;
@@ -69,6 +71,7 @@ export type Cmd =
   | { c: 'kick'; id: string }
   | { c: 'target'; n: number }
   | { c: 'pace'; pace: Pace }
+  | { c: 'tens'; team: number; n: number }
   | { c: 'start' }
   | { c: 'abort' }
   | { c: 'lobby' };

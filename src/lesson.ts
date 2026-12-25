@@ -115,7 +115,7 @@ export class Lesson extends Client {
   private show() {
     const r = this.round;
     this.view = structuredClone<View>({
-      you: 'du', host: '', phase: 'play', target: 100, pace: 'lugn', teams: [0, 1], names: { 0: 'Du', 1: RIVAL },
+      you: 'du', host: '', phase: 'play', target: 100, pace: 'lugn', tens: {}, teams: [0, 1], names: { 0: 'Du', 1: RIVAL },
       players: [
         { id: 'du', name: 'Du', team: 0, bot: false, on: true },
         { id: 'sture', name: RIVAL, team: 1, bot: true, on: true },

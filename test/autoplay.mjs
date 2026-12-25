@@ -4,7 +4,10 @@ export const autoplay = (page, ms = 12) =>
     HTMLElement.prototype.setPointerCapture = () => {};
     const $ = (q) => document.querySelector(q);
     const hit = (el, dx = 8, dy = 8) => {
-      const r = el.getBoundingClientRect();
+      // Kort trycks där de landar, inte där de råkar vara medan de glider.
+      const [, tx, ty] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(el.dataset.tf ?? '') ?? [];
+      const f = $('.felt').getBoundingClientRect();
+      const r = tx ? { x: f.x + Number(tx), y: f.y + Number(ty) } : el.getBoundingClientRect();
       const o = { bubbles: true, pointerId: 1, clientX: r.x + dx, clientY: r.y + dy };
       el.dispatchEvent(new PointerEvent('pointerdown', o));
       $('.felt').dispatchEvent(new PointerEvent('pointerup', o));
@@ -15,8 +18,8 @@ export const autoplay = (page, ms = 12) =>
     window.auto = setInterval(() => {
       const stock = $('.slot.stock');
       if (!stock || $('.screen.shout, .screen.over')) return;
-      const rowY = stock.getBoundingClientRect().y - 5;
-      const cards = [...document.querySelectorAll('.card[data-key]:not(.inpile):not(.back)')].sort((a, b) => a.style.zIndex - b.style.zIndex);
+      const rowY = $('.slot.waste').getBoundingClientRect().y - 5;
+      const cards = [...document.querySelectorAll('.card[data-key]:not(.inpile):not(.back)')].filter((c) => !c.dataset.tf?.includes('rotate(-')).sort((a, b) => a.style.zIndex - b.style.zIndex);
       const low = cards.filter((c) => c.getBoundingClientRect().y > rowY);
       const wasteX = x($('.slot.waste'));
       const tops = new Map(cards.filter((c) => !low.includes(c)).map((c) => [x(c), c]));

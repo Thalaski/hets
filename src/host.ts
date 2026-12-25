@@ -14,6 +14,7 @@ interface Saved {
   players: Player[];
   target: number;
   pace: Pace;
+  tens: Record<number, number>;
   teams: number[];
   names: Record<number, string>;
   roundNo: number;
@@ -49,11 +50,13 @@ export class Host {
     this.s = saved
       ? (JSON.parse(saved) as Saved)
       : {
-          hostSecret, phase: 'lobby', players: [], target: 100, pace: 'vanlig', teams: [], names: {},
+          hostSecret, phase: 'lobby', players: [], target: 100, pace: 'vanlig', tens: {}, teams: [], names: {},
           roundNo: 0, history: [], outcome: null, leaders: [], round: null,
         };
     for (const p of this.s.players) if (!p.bot) Object.assign(p, { on: false, conn: null, ack: 0 });
-    if (this.s.phase === 'count') this.s.phase = 'setup';
+    this.s.tens ??= {};
+    // Nedräkningen före rundan börjar om. Den som följer när alla fastnat hoppas över.
+    if (this.s.phase === 'count') this.s.phase = this.s.round!.stage ? 'play' : 'setup';
     if (this.s.phase === 'play') this.wakeBots();
   }
 
@@ -144,6 +147,14 @@ export class Host {
       case 'pace':
         if (cmd.pace in PACE_MS) s.pace = cmd.pace;
         return;
+      case 'tens': {
+        const { team, n } = cmd;
+        if (s.phase !== 'lobby' || !Number.isInteger(n) || n < E.TENS.min || n > E.TENS.max) return;
+        if (!s.players.some((x) => x.team === team)) return;
+        if (n === E.TENS.normal) delete s.tens[team];
+        else s.tens[team] = n;
+        return;
+      }
       case 'start':
         if (s.phase === 'lobby') {
           s.teams = [...new Set(s.players.flatMap((x) => (x.team === null ? [] : [x.team])))].sort((a, b) => a - b);
@@ -174,7 +185,7 @@ export class Host {
 
   private deal(teams: number[]) {
     const s = this.s;
-    s.round = E.newRound(teams, this.rnd);
+    s.round = E.newRound(teams, this.rnd, s.tens);
     s.roundNo++;
     s.outcome = null;
     s.phase = 'setup';
@@ -212,22 +223,32 @@ export class Host {
     if (s.phase === 'setup') {
       const gone = this.absent();
       if (s.round!.fields.every((f, t) => !f || f.dir || gone.includes(t)) && gone.length < s.teams.length) {
-        s.phase = 'count';
-        this.goAt = Date.now() + COUNTDOWN;
-        clearTimeout(this.goTimer);
-        this.goTimer = setTimeout(() => {
-          s.phase = 'play';
-          this.wakeBots();
-          this.changed();
-        }, COUNTDOWN);
+        this.countDown();
       }
     } else if (s.phase === 'play') {
+      const { stage } = s.round!;
       const o = E.settle(s.round!, this.absent());
       if (o) this.finish(o);
+      // Alla har fastnat och bläddringen har bytts: ge alla en chans att hinna med.
+      else if (s.round!.stage !== stage) this.countDown();
+    } else if (s.phase === 'lobby') {
+      // Handikappet följer laget, så ett tomt lag ska inte lämna det efter sig.
+      for (const t of Object.keys(s.tens)) if (!s.players.some((p) => p.team === Number(t))) delete s.tens[Number(t)];
     }
     this.save(JSON.stringify(s));
     for (const p of s.players)
       if (p.conn) this.send(p.conn, { t: 'state', v: this.view(p), ack: p.ack, ...(p === who && res ? { res } : {}) });
+  }
+
+  private countDown() {
+    this.s.phase = 'count';
+    this.goAt = Date.now() + COUNTDOWN;
+    clearTimeout(this.goTimer);
+    this.goTimer = setTimeout(() => {
+      this.s.phase = 'play';
+      this.wakeBots();
+      this.changed();
+    }, COUNTDOWN);
   }
 
   private view(p: Player): View {
@@ -240,6 +261,7 @@ export class Host {
       players: s.players.map(({ id, name, team, bot, on }) => ({ id, name, team, bot, on })),
       target: s.target,
       pace: s.pace,
+      tens: s.tens,
       teams: s.teams,
       names: s.names,
       roundNo: s.roundNo,

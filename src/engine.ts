@@ -78,7 +78,10 @@ export function shuffled(rnd: () => number): Card[] {
   return d;
 }
 
-export function deal(rnd: () => number): Field {
+/** Antal tiokort. Färre är ett försprång, fler ett handikapp. Resten hamnar i bläddringshögen. */
+export const TENS = { normal: 10, min: 3, max: 15 };
+
+export function deal(rnd: () => number, tenCount = TENS.normal): Field {
   const d = shuffled(rnd);
   const down: Card[][] = [];
   const up: Card[][] = [];
@@ -86,13 +89,13 @@ export function deal(rnd: () => number): Field {
     down.push(d.splice(0, i)); // 1, 2, 3, 4, 5 kort från vänster
     up.push(d.splice(0, 1));
   }
-  const tens = d.splice(0, 10);
+  const tens = d.splice(0, tenCount);
   return { down, up, tens, stock: d, waste: [], drawn: false, stuck: false, dir: null };
 }
 
-export function newRound(teams: readonly number[], rnd: () => number): Round {
+export function newRound(teams: readonly number[], rnd: () => number, tens: Record<number, number> = {}): Round {
   const fields: (Field | null)[] = [];
-  for (let i = 0; i <= Math.max(...teams); i++) fields.push(teams.includes(i) ? deal(rnd) : null);
+  for (let i = 0; i <= Math.max(...teams); i++) fields.push(teams.includes(i) ? deal(rnd, tens[i]) : null);
   return { stage: 0, piles: [], fields };
 }
 
